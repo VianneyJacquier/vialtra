@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '3.93';
+const VERSION = '3.94';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -305,7 +305,7 @@ document.querySelectorAll('[data-start]').forEach(b => b.addEventListener('click
 }));
 $('wimp').addEventListener('change', async e => {
   const f = e.target.files?.[0]; if (!f) return;
-  try { const n = Store.importer(await f.text()); toast(`Sauvegarde restaurée : ${n} notes et interventions.`); route(); }
+  try { restaurer(await f.text(), 'Sauvegarde restaurée.'); }
   catch (err) { $('wimpmsg').textContent = 'Impossible de restaurer : ' + (err.message || 'fichier illisible.'); }
 });
 
@@ -1743,23 +1743,34 @@ $('dl').addEventListener('click', envoyerSauv);
 $('savalerte').addEventListener('click', e => { e.preventDefault(); envoyerSauv(); });
 $('copies').addEventListener('click', e => {
   const b = e.target.closest('[data-copie]'); if (!b) return; const x = lireCopies()[+b.dataset.copie]; if (!x) return;
-  const avant = (garderVelo(), Store.exporter());
-  try { Store.importer(x.d); toast(`Copie du ${jourFr(x.j)} restaurée.`, () => Store.importer(avant)); } catch (err) { toast('Copie illisible.'); }
+  try { restaurer(x.d, `Copie du ${jourFr(x.j)} restaurée.`); } catch (err) { toast('Copie illisible.'); }
 });
+// Restaurer puis recharger : sinon la sortie déjà en mémoire réécrirait par-dessus celle de la sauvegarde
+var RESTAURE_KEY = 'ultra-carnet:restaure';
+function restaurer(txt, msg) {
+  const avant = S().init ? (garderVelo(), Store.exporter()) : null;
+  Store.importer(txt);
+  try { sessionStorage.setItem(RESTAURE_KEY, JSON.stringify({ msg, avant })); } catch (e) {}
+  location.reload();
+}
+function finRestaurer() { // après le rechargement : message et retour en arrière possible
+  try {
+    const m = JSON.parse(sessionStorage.getItem(RESTAURE_KEY) || 'null'); sessionStorage.removeItem(RESTAURE_KEY);
+    if (m) toast(m.msg, m.avant ? () => { Store.importer(m.avant); location.reload(); } : null);
+  } catch (e) {}
+}
 copieDuJour(); renderSauv();
 $('exp').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText((garderVelo(), Store.exporter())); sauvFaite(); toast('Données copiées.'); } catch (e) { toast('Copie impossible ici : utilise « Sauvegarder ».'); }
 });
 $('impf').addEventListener('change', async e => {
   const f = e.target.files?.[0]; if (!f) return;
-  const avant = (garderVelo(), Store.exporter());
-  try { const n = Store.importer(await f.text()); $('impmsg').textContent = `Restauré : ${n} notes et interventions.`; toast('Sauvegarde restaurée.', () => Store.importer(avant)); }
+  try { restaurer(await f.text(), 'Sauvegarde restaurée.'); }
   catch (err) { $('impmsg').textContent = 'Impossible de restaurer : ' + (err.message || 'fichier illisible.'); }
   e.target.value = '';
 });
 $('imptgo').addEventListener('click', () => {
-  const avant = (garderVelo(), Store.exporter());
-  try { const n = Store.importer($('impt').value.trim()); $('impt').value = ''; $('impmsg').textContent = `Restauré : ${n} notes et interventions.`; toast('Sauvegarde restaurée.', () => Store.importer(avant)); }
+  try { restaurer($('impt').value.trim(), 'Sauvegarde restaurée.'); }
   catch (err) { $('impmsg').textContent = 'Impossible de restaurer : ' + (err.message || 'texte illisible.'); }
 });
 $('wipe').addEventListener('click', () => { $('wipeconf').hidden = false; $('wipego').focus(); });
@@ -2103,7 +2114,7 @@ addEventListener('wheel', e => { const a = document.activeElement; if (a?.type =
 function syncSeg() { document.querySelectorAll('.segc').forEach(g => { const sel = g.previousElementSibling; g.querySelectorAll('button').forEach(b => { b.setAttribute('aria-pressed', b.dataset.v === sel.value); b.disabled = sel.disabled; }); }); }
 function renderAll() { if (migrerGarage() || migrerSud()) return; renderGarage(); renderShoes(); renderSud(); renderContenants(); renderNav(); calc(); renderChecklist(); renderNotes(); renderRefs(); renderHist(); renderVelo(); renderProfil(); syncSeg(); renderPtuiles(); if ($('v-' + vueCourante()).hidden) route(); else if (vueCourante() === 'accueil') renderAccueil(); }
 Store.sub(renderAll);
-renderAll(); route();
+renderAll(); route(); finRestaurer();
 
 /* ---------- Hors ligne ---------- */
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
