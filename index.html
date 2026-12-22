@@ -33,7 +33,6 @@
 </div>
 <p class="hint">Tu pourras ensuite régler l'appli sur ta propre sudation et tes contenants dans Profil.</p>
 <h2>Tu as déjà une sauvegarde ?</h2>
-<div id="wdrv" hidden><button type="button" id="wdrvgo">La retrouver sur Google Drive</button><p class="hint" id="wdrvmsg"></p></div>
 <label>Fichier de sauvegarde<input id="wimp" type="file" accept=".json,.txt,application/json,text/plain"></label>
 <p class="hint" id="wimpmsg"></p>
 </div></main>
@@ -55,7 +54,7 @@
 <ul class="introliste">
 <li><b>Affichage</b> (rond en haut à droite) : chaque appui passe de Auto à Jour, puis à Nuit. En Auto, l'appli passe en sombre quand ton téléphone est en mode sombre ou quand le soleil est couché là où tu es.</li>
 </ul>
-<p class="hint">Tout reste sur ton téléphone, même sans réseau. Tu peux ajouter une copie automatique sur ton Google Drive dans Profil.</p></div>
+<p class="hint">Tout reste sur ton téléphone, même sans réseau.</p></div>
 <a id="regalerte" class="regalerte" href="#reglages" hidden>Complète ton profil pour des calculs justes ›</a>
 <a id="savalerte" class="regalerte" href="#reglages" hidden>Sauvegarde ta dernière version ›</a>
 <div id="chiffres" class="chiffres" hidden></div>
@@ -279,8 +278,6 @@
 
 <h2>Sauvegarde</h2>
 <div class="panel">
-<div id="drv" hidden><p style="margin-top:0" id="drvetat" hidden></p><div class="row"><button type="button" id="drvgo">Sauvegarder sur Google Drive</button><button type="button" class="ghost" id="drvstop" hidden>Arrêter</button></div><div id="drvcopies" class="copies"></div></div>
-<details class="plus" id="savman" open><summary>Sauvegarde manuelle</summary>
 <p style="margin-top:0" id="savdern">Tes données ne sont que sur ce téléphone.</p>
 <p class="hint" id="persist"></p>
 <div class="row"><button type="button" id="dl">Sauvegarder</button><button type="button" class="ghost" id="exp">Copier le texte</button></div>
@@ -290,7 +287,6 @@
 <div class="row" style="margin-top:8px"><button type="button" class="ghost" id="imptgo">Restaurer ce texte</button></div>
 <p class="hint" id="impmsg"></p>
 <div id="copies" class="copies"></div>
-</details>
 </div>
 
 <h2>Repartir de zéro</h2>

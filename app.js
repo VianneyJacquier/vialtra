@@ -2,8 +2,6 @@
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
 const VERSION = '3.94';
-// Identifiant public de l'appli chez Google (jamais de code secret ici). Vide = la copie sur Drive n'est pas proposée.
-const DRIVE_ID = '';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -1708,7 +1706,6 @@ function sauvMeta() { try { return JSON.parse(localStorage.getItem(SAUV_KEY) || 
 function sauvSet(m) { try { localStorage.setItem(SAUV_KEY, JSON.stringify(m)); } catch (e) {} }
 function sauvFaite() { sauvSet({ last: new Date().toISOString(), n: 0 }); renderSauv(); renderPtuiles(); }
 function sauvDue() {
-  if (driveMeta().on) return driveDue();
   const m = sauvMeta(); if (!S().init || !(m.n > 0)) return false;
   const ref = Date.parse(m.last || m.depuis || '') || Date.now();
   return m.n >= SAUV_MODIFS || Date.now() - ref >= SAUV_JOURS * 864e5;
@@ -1738,174 +1735,29 @@ async function envoyerSauv() {
 function renderSauv() {
   const m = sauvMeta();
   $('savdern').textContent = m.last ? `Dernière sauvegarde : ${jourFr(m.last)}` : 'Aucune sauvegarde : tes données ne sont que sur ce téléphone.';
-  $('savalerte').hidden = !sauvDue(); $('savalerte').textContent = driveMeta().err === 'auth' ? 'Reconnecte Google Drive ›' : 'Sauvegarde ta dernière version ›';
-  renderDrive();
+  $('savalerte').hidden = !sauvDue();
   const c = lireCopies();
   $('copies').innerHTML = c.length ? `<p class="hint">Copies automatiques sur ce téléphone :</p><div class="row">${c.map((x, i) => `<button type="button" class="ghost" data-copie="${i}">${i === 0 && x.j === today() ? "Aujourd\'hui" : jourFr(x.j)}</button>`).join('')}</div>` : '';
 }
 $('dl').addEventListener('click', envoyerSauv);
-$('savalerte').addEventListener('click', e => { e.preventDefault(); if (driveMeta().err === 'auth') driveConnecter(); else envoyerSauv(); });
+$('savalerte').addEventListener('click', e => { e.preventDefault(); envoyerSauv(); });
 $('copies').addEventListener('click', e => {
   const b = e.target.closest('[data-copie]'); if (!b) return; const x = lireCopies()[+b.dataset.copie]; if (!x) return;
   try { restaurer(x.d, `Copie du ${jourFr(x.j)} restaurée.`); } catch (err) { toast('Copie illisible.'); }
 });
-/* 3.94 : copie automatique sur le Google Drive de la personne, sans serveur.
-   - Droit « drive.file » : l'appli ne voit que les fichiers qu'elle a créés.
-   - L'accès Google dure 1 h ; il est redemandé en silence (cadre caché, prompt=none). Si Google refuse, un appui sur « Reconnecte » suffit.
-   - drive.html reçoit la réponse de Google.
-   - Un fichier par jour et par appareil, 10 gardés. Chaque appareil ne touche qu'à ses propres fichiers. */
-var DRIVE_KEY = 'ultra-carnet:drive', DRIVE_RETOUR = 'ultra-carnet:drive-retour', DRIVE_MSG = 'ultra-carnet:restaure', DRIVE_GARDE = 10, DRIVE_API = 'https://www.googleapis.com/';
-var driveTimer = null, driveEnCours = null, driveSilence = 0, driveExport = false;
-function driveMeta() { try { return JSON.parse(localStorage.getItem(DRIVE_KEY) || '{}'); } catch (e) { return {}; } }
-function driveSet(x) { try { localStorage.setItem(DRIVE_KEY, JSON.stringify({ ...driveMeta(), ...x })); } catch (e) {} }
-function driveDue() { // on n'alerte que si rien n'est parti depuis 2 jours alors qu'il y a du nouveau
-  const d = driveMeta(); if (!S().init || !d.err) return false;
-  return Date.now() - (Date.parse(d.last || d.depuis || '') || 0) >= 2 * 864e5;
-}
-function driveUrl(etat, extra) {
-  return 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: DRIVE_ID, redirect_uri: new URL('drive.html', location.href).href, response_type: 'token', scope: 'https://www.googleapis.com/auth/drive.file', state: etat, ...extra });
-}
-function driveConnecter(but = 'activer') {
-  if (!navigator.onLine) { toast('Pas de réseau : réessaie plus tard.'); return; }
-  const etat = uid(), d = driveMeta(); driveSet({ etat, but });
-  location.assign(driveUrl(etat, d.mail ? { login_hint: d.mail } : { prompt: 'select_account' }));
-}
-function driveLire(h, etat) { // réponse de Google → jeton, ou erreur
-  const q = new URLSearchParams(h);
-  if (!etat || q.get('state') !== etat) throw Object.assign(new Error('réponse inattendue'), { auth: true });
-  if (!q.get('access_token') || !(q.get('scope') || '').includes('drive.file')) throw Object.assign(new Error(q.get('error') || 'accès refusé'), { auth: true });
-  return { t: q.get('access_token'), exp: Date.now() + (+q.get('expires_in') || 3600) * 1000 - 60000 };
-}
-function driveJetonSilencieux() {
-  return new Promise((ok, ko) => {
-    const etat = uid(), f = document.createElement('iframe'); f.hidden = true;
-    const fin = () => { clearTimeout(t); removeEventListener('message', recu); f.remove(); };
-    const recu = e => {
-      if (e.origin !== location.origin || e.source !== f.contentWindow || typeof e.data?.vialtraDrive !== 'string') return;
-      fin(); try { ok(driveLire(e.data.vialtraDrive, etat)); } catch (err) { ko(err); }
-    };
-    const t = setTimeout(() => { fin(); ko(Object.assign(new Error('pas de réponse'), { auth: navigator.onLine })); }, 10000);
-    addEventListener('message', recu);
-    const m = driveMeta().mail;
-    f.src = driveUrl(etat, { prompt: 'none', ...(m ? { login_hint: m } : {}) }); document.body.append(f);
-  });
-}
-async function driveJeton() {
-  const j = driveMeta().jeton; if (j?.exp > Date.now()) return j.t;
-  if (Date.now() - driveSilence < 6e5) throw Object.assign(new Error('à reconnecter'), { auth: true });
-  try { const n = await driveJetonSilencieux(); driveSet({ jeton: n }); return n.t; }
-  catch (e) { if (e.auth) driveSilence = Date.now(); throw e; }
-}
-async function driveApi(chemin, opt = {}, encore = true) {
-  const t = await driveJeton(), r = await fetch(DRIVE_API + chemin, { ...opt, headers: { ...opt.headers, Authorization: 'Bearer ' + t } });
-  if (r.status === 401 && encore) { driveSet({ jeton: null }); return driveApi(chemin, opt, false); }
-  if (!r.ok) throw Object.assign(new Error('Drive ' + r.status), { auth: r.status === 401 });
-  return r;
-}
-async function driveListe() {
-  const q = new URLSearchParams({ q: 'trashed=false', orderBy: 'modifiedTime desc', pageSize: 200, fields: 'files(id,name,mimeType,modifiedTime,appProperties)' });
-  const l = (await (await driveApi('drive/v3/files?' + q)).json()).files || [];
-  return { dossier: l.find(f => f.mimeType === 'application/vnd.google-apps.folder'), copies: l.filter(f => f.appProperties?.vialtra === '1') };
-}
-async function driveEcrire(id, meta, txt) {
-  const b = 'vialtra' + uid(), corps = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${txt}\r\n--${b}--`;
-  await driveApi(`upload/drive/v3/files${id ? '/' + id : ''}?uploadType=multipart&fields=id`, { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body: corps });
-}
-const driveJson = (chemin, method, o) => driveApi(chemin, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o) });
-function driveContenu() { // l'export range le vélo courant : on ignore le changement que cela déclenche
-  driveExport = true; let txt; try { garderVelo(); txt = Store.exporter(); } finally { driveExport = false; }
-  let h = 5381; const s = txt.replace(/"date": "[^"]*"/, ''); for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0;
-  const st = S(), taille = [st.liste, st.notes, st.entretien, st.hist].reduce((n, x) => n + Object.keys(x || {}).length, 0);
-  return { txt, h: h + '-' + s.length, taille };
-}
-function driveCopier() { return driveEnCours ||= driveCopierVraiment().finally(() => { driveEnCours = null; renderSauv(); renderPtuiles(); }); }
-async function driveCopierVraiment() {
-  const d = driveMeta(); if (!DRIVE_ID || !d.on || !S().init || !navigator.onLine) return;
-  const c = driveContenu(); if (!c.taille || c.h === d.hash) return; // appli vide, ou rien de neuf
-  const nAvant = sauvMeta().n || 0;
-  try {
-    let { dossier, copies } = await driveListe();
-    if (!dossier) dossier = await (await driveJson('drive/v3/files?fields=id', 'POST', { name: 'Vialtra', mimeType: 'application/vnd.google-apps.folder' })).json();
-    const miennes = copies.filter(f => f.appProperties.dev === d.dev), n = f => +f.appProperties.n || 0;
-    // même jour = même fichier, sauf si le contenu a fondu de moitié : on garde alors l'ancien à côté
-    const jour = miennes.find(f => f.appProperties.j === today()), garde = jour && c.taille >= n(jour) / 2 ? jour : null;
-    const props = { name: nomSauv('txt'), appProperties: { vialtra: '1', dev: d.dev, j: today(), n: String(c.taille) } };
-    await driveEcrire(garde?.id, garde ? props : { ...props, parents: [dossier.id] }, c.txt);
-    if (!driveMeta().on) return;
-    driveSet({ hash: c.h, last: new Date().toISOString(), err: null });
-    sauvSet({ last: new Date().toISOString(), n: Math.max(0, (sauvMeta().n || 0) - nAvant) });
-    // ménage : corbeille Drive (récupérable 30 jours), jamais la copie la plus fournie
-    const autres = miennes.filter(f => f !== garde), max = Math.max(0, ...autres.map(n));
-    let gardee = false; const plus = autres.filter(f => n(f) === max && !gardee && (gardee = true))[0];
-    for (const f of autres.slice(DRIVE_GARDE - 1)) if (f !== plus) await driveJson('drive/v3/files/' + f.id, 'PATCH', { trashed: true }).catch(() => {});
-  } catch (e) { if (driveMeta().on && navigator.onLine) driveSet({ err: e.auth ? 'auth' : 'autre' }); }
-}
-function drivePlus(ms = 20000) { if (!DRIVE_ID || driveExport || !driveMeta().on) return; clearTimeout(driveTimer); driveTimer = setTimeout(driveCopier, ms); }
 // Restaurer puis recharger : sinon la sortie déjà en mémoire réécrirait par-dessus celle de la sauvegarde
+var RESTAURE_KEY = 'ultra-carnet:restaure';
 function restaurer(txt, msg) {
   const avant = S().init ? (garderVelo(), Store.exporter()) : null;
   Store.importer(txt);
-  try { sessionStorage.setItem(DRIVE_MSG, JSON.stringify({ msg, avant })); } catch (e) {}
+  try { sessionStorage.setItem(RESTAURE_KEY, JSON.stringify({ msg, avant })); } catch (e) {}
   location.reload();
 }
-async function driveRestaurer(f) {
-  const txt = await (await driveApi(`drive/v3/files/${encodeURIComponent(f.id)}?alt=media`)).text();
-  restaurer(txt, `Copie du ${jourFr(f.modifiedTime)} restaurée.`);
-}
-function renderDrive() {
-  if (!DRIVE_ID) return; const d = driveMeta(), auth = d.err === 'auth';
-  $('drv').hidden = false; $('drvetat').hidden = !d.on; $('savdern').hidden = !!d.on; $('drvstop').hidden = !d.on;
-  $('drvgo').hidden = d.on && !auth; $('drvgo').textContent = d.on ? 'Reconnecter Google Drive' : 'Sauvegarder sur Google Drive';
-  $('drvetat').textContent = !d.last ? 'Copie automatique sur Google Drive.' : `Copie automatique sur Google Drive. Dernière : ${jourFr(d.last)} à ${new Date(d.last).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}.`;
-  if (!d.on) $('drvcopies').innerHTML = '';
-}
-var driveCopies = [];
-async function driveMontrer() { // copies présentes sur Drive, lues à l'ouverture de la vignette
-  if (!DRIVE_ID || !driveMeta().on || !navigator.onLine) return;
+function finRestaurer() { // après le rechargement : message et retour en arrière possible
   try {
-    driveCopies = (await driveListe()).copies.slice(0, 10); const moi = driveMeta().dev;
-    $('drvcopies').innerHTML = driveCopies.length ? `<p class="hint">Restaurer une copie de Google Drive :</p><div class="row">${driveCopies.map((f, i) => `<button type="button" class="ghost" data-drv="${i}">${esc(jourFr(f.modifiedTime))}${f.appProperties.dev === moi ? '' : ' · autre appareil'}</button>`).join('')}</div>` : '';
-  } catch (e) { if (e.auth) { driveSet({ err: 'auth' }); renderDrive(); } }
-}
-$('drvgo').addEventListener('click', () => driveConnecter());
-$('wdrvgo').addEventListener('click', () => driveConnecter('retrouver'));
-$('drvstop').addEventListener('click', () => { const d = driveMeta(); clearTimeout(driveTimer); driveSet({ on: false, jeton: null, err: null, mail: null, hash: null }); renderSauv(); renderPtuiles(); $('savman').open = true; toast('Copie automatique arrêtée.', () => { driveSet(d); renderSauv(); renderPtuiles(); }); });
-$('drvcopies').addEventListener('click', async e => {
-  const b = e.target.closest('[data-drv]'); if (!b) return; b.disabled = true;
-  try { await driveRestaurer(driveCopies[+b.dataset.drv]); } catch (err) { b.disabled = false; toast('Restauration impossible : réessaie.'); }
-});
-async function driveDemarrer() {
-  try { const m = JSON.parse(sessionStorage.getItem(DRIVE_MSG) || 'null'); sessionStorage.removeItem(DRIVE_MSG);
-    if (m) toast(m.msg, m.avant ? () => { Store.importer(m.avant); location.reload(); } : null); } catch (e) {}
-  if (!DRIVE_ID) return;
-  $('wdrv').hidden = false; $('savman').open = !driveMeta().on;
-  let h = null; try { h = localStorage.getItem(DRIVE_RETOUR); localStorage.removeItem(DRIVE_RETOUR); } catch (e) {}
-  if (h !== null) {
-    const { etat, but, ...d } = driveMeta(); driveSet({ etat: null, but: null });
-    try {
-      const jeton = driveLire(h, etat); driveSilence = 0;
-      driveSet({ jeton, dev: d.dev || uid().slice(0, 12), err: null, depuis: d.depuis || new Date().toISOString() });
-      // l'adresse sert seulement à redemander l'accès au même compte sans question
-      try { driveSet({ mail: (await (await driveApi('drive/v3/about?fields=user(emailAddress)')).json()).user?.emailAddress || null }); } catch (e) {}
-      if (but === 'retrouver' && !S().init) {
-        const c = (await driveListe()).copies[0];
-        if (!c) { $('wdrvmsg').textContent = 'Aucune sauvegarde Vialtra sur ce compte Google.'; driveSet({ jeton: null, mail: null }); return; }
-        driveSet({ on: true }); await driveRestaurer(c); return;
-      }
-      driveSet({ on: true }); $('savman').open = false; renderSauv(); renderPtuiles();
-      await driveCopier(); if (driveMeta().last && !driveMeta().err) toast('Copie faite sur Google Drive.');
-    } catch (e) {
-      const t = e.message === 'access_denied' ? 'Accès refusé : rien n\'a été copié.' : 'Connexion à Google Drive impossible : réessaie.';
-      if (S().init) toast(t); else $('wdrvmsg').textContent = t;
-    }
-  } else drivePlus(3000);
-  Store.sub(() => drivePlus()); document.addEventListener('change', () => drivePlus());
-  addEventListener('online', () => drivePlus(3000));
-  document.addEventListener('visibilitychange', () => { // en quittant : on tente tout de suite, si l'accès est encore bon
-    if (!driveMeta().on) return;
-    if (document.hidden) { if (driveMeta().jeton?.exp > Date.now()) { clearTimeout(driveTimer); driveCopier(); } } else drivePlus(3000);
-  });
-  document.querySelector('details[data-psec="save"]')?.addEventListener('toggle', e => { if (e.target.dataset?.psec === 'save' && e.target.open) driveMontrer(); });
+    const m = JSON.parse(sessionStorage.getItem(RESTAURE_KEY) || 'null'); sessionStorage.removeItem(RESTAURE_KEY);
+    if (m) toast(m.msg, m.avant ? () => { Store.importer(m.avant); location.reload(); } : null);
+  } catch (e) {}
 }
 copieDuJour(); renderSauv();
 $('exp').addEventListener('click', async () => {
@@ -1923,7 +1775,7 @@ $('imptgo').addEventListener('click', () => {
 });
 $('wipe').addEventListener('click', () => { $('wipeconf').hidden = false; $('wipego').focus(); });
 $('wipeno').addEventListener('click', () => { $('wipeconf').hidden = true; });
-$('wipego').addEventListener('click', () => { Store.effacer(); try { localStorage.removeItem(CALC_KEY); localStorage.removeItem(COPIES_KEY); localStorage.removeItem(SAUV_KEY); localStorage.removeItem(DRIVE_KEY); localStorage.removeItem('ultra-carnet:cafeine'); } catch (e) {} $('wipeconf').hidden = true; location.hash = ''; route(); });
+$('wipego').addEventListener('click', () => { Store.effacer(); try { localStorage.removeItem(CALC_KEY); localStorage.removeItem(COPIES_KEY); localStorage.removeItem(SAUV_KEY); localStorage.removeItem('ultra-carnet:cafeine'); } catch (e) {} $('wipeconf').hidden = true; location.hash = ''; route(); });
 (async () => {
   try {
     if (navigator.storage?.persist) {
@@ -2250,7 +2102,7 @@ function resumeSec(k) {
     case 'cont': return S().profil?.ctVerif ? ['À vérifier : 2 bidons de 750 ml', true] : [`${fr(Moteur.capacite(contenants()), 1)} L au total`, false];
     case 'temps': { const b = (veloCourant()?.refs || []).find(estBase); return [`${b ? fr(b.v) + ' km/h sur 5 h · ' : ''}${fr(p.mind, 0)} min / 100 m de montée`, false]; }
     case 'lum': { const L = [['lum_av', 'avant'], ['lum_ar', 'arrière'], ['lum_fr', 'frontale']].filter(([x]) => +p[x] > 0); return [L.length ? L.map(([x, n]) => `${n} ${fr(p[x])} h`).join(' · ') : '', !L.length]; }
-    case 'save': { const dv = driveMeta(); if (dv.on) return [dv.err === 'auth' && sauvDue() ? 'À reconnecter' : dv.last ? `Sur Drive le ${jourFr(dv.last)}` : 'Sur Drive', sauvDue()]; const m = sauvMeta(); return [m.last ? `Faite le ${jourFr(m.last)}` : 'Jamais faite', sauvDue()]; }
+    case 'save': { const m = sauvMeta(); return [m.last ? `Faite le ${jourFr(m.last)}` : 'Jamais faite', sauvDue()]; }
   }
   return ['', false];
 }
@@ -2262,7 +2114,7 @@ addEventListener('wheel', e => { const a = document.activeElement; if (a?.type =
 function syncSeg() { document.querySelectorAll('.segc').forEach(g => { const sel = g.previousElementSibling; g.querySelectorAll('button').forEach(b => { b.setAttribute('aria-pressed', b.dataset.v === sel.value); b.disabled = sel.disabled; }); }); }
 function renderAll() { if (migrerGarage() || migrerSud()) return; renderGarage(); renderShoes(); renderSud(); renderContenants(); renderNav(); calc(); renderChecklist(); renderNotes(); renderRefs(); renderHist(); renderVelo(); renderProfil(); syncSeg(); renderPtuiles(); if ($('v-' + vueCourante()).hidden) route(); else if (vueCourante() === 'accueil') renderAccueil(); }
 Store.sub(renderAll);
-renderAll(); route(); driveDemarrer();
+renderAll(); route(); finRestaurer();
 
 /* ---------- Hors ligne ---------- */
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
