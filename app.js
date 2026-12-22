@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '3.94';
+const VERSION = '3.95';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -2033,7 +2033,11 @@ function renderHist() {
     if ($('histaide')) $('histaide').hidden = imp; if (ib) ib.hidden = !imp; if (!imp && $('histinfo')) $('histinfo').hidden = true; }
 }
 { const d = document.createElement('details'); d.className = 'vignette svig'; d.dataset.ssec = 'hist'; d.innerHTML = '<summary><b>Mes sorties</b><span></span></summary><div id="histc"></div>';
-  { const sep = document.createElement('p'); sep.className = 'histsep'; sep.textContent = 'Historique'; $('snouv').after(sep); sep.after(d); } SSEC.push({ k: 'hist', t: 'Mes sorties', c: d });
+  { const sep = document.createElement('p'); sep.className = 'histsep'; sep.innerHTML = 'Historique<button type="button" class="info" aria-label="Explication" aria-expanded="false">i</button>';
+    const aide = document.createElement('p'); aide.className = 'infob'; aide.hidden = true;
+    aide.textContent = "Tes sorties passées apprennent à l'appli à quelle vitesse tu roules selon la durée. Ton heure d'arrivée, ton eau et ta nourriture sont alors mieux estimées.\nAjoute des sorties courtes et longues, faites en solo.";
+    sep.querySelector('button').addEventListener('click', e => { aide.hidden = !aide.hidden; e.currentTarget.setAttribute('aria-expanded', String(!aide.hidden)); });
+    $('snouv').after(sep); sep.after(aide, d); } SSEC.push({ k: 'hist', t: 'Mes sorties', c: d });
   { // 3.81 : l'import d'une sortie passée quitte Profil et vient sous la liste, distinct de la trace à suivre
     const l = document.createElement('label'); l.className = 'btnfich'; l.id = 'histgpx'; l.textContent = '+ Ajouter une sortie passée (GPX)';
     const inp = $('calgpx'), info = $('calinfo'); inp.classList.add('cache'); l.appendChild(inp); d.appendChild(l); info.textContent = ''; d.appendChild(info); $('vrgpx').remove();
