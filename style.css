@@ -85,7 +85,7 @@ ul.hyp li{margin:4px 0}
 .mic{background:transparent;color:var(--key);border-color:var(--line)}
 .mic[aria-pressed=true]{background:var(--coral);border-color:var(--coral);color:#fff}
 #status{font-size:13px;color:#bcd6cf;margin-top:6px}
-#toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:10px;display:flex;gap:12px;align-items:center;z-index:9;max-width:calc(100% - 32px)}
+#toast{position:fixed;left:50%;bottom:calc(94px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:10px;display:flex;gap:12px;align-items:center;z-index:9;max-width:calc(100% - 32px)}
 #toast[hidden]{display:none}
 #toast button{background:transparent;border-color:var(--bg);color:var(--bg);min-height:36px}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
@@ -302,7 +302,7 @@ a.tuile em{font-size:12px;margin-top:0;display:-webkit-box;-webkit-line-clamp:2;
 .rond[aria-expanded=true]{background:var(--lime);color:#0E1A1F;border-color:var(--lime)}
 body:has(#v-accueil:not([hidden])) #coin{display:none}
 #intro{margin-top:6px}
-body{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+body{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
 #coin{position:fixed;top:calc(10px + env(safe-area-inset-top));right:10px;z-index:8;display:flex;gap:8px}
 #coin .rond,#theme{position:static;background:#0A1418cc;border:1px solid #ffffff33;color:#fff}
 #coin .rond svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -319,7 +319,8 @@ nav a[aria-current=page]>i{background:var(--lime)}
 :root[data-mode=jour] nav a[aria-current=page]>i{background:#3D6600}
 :root[data-mode=jour] nav a[aria-current=page]>i svg{stroke:#fff}
 nav a{font-size:10px}
-nav a>i{width:34px;height:34px}
+nav a>i{width:40px;height:40px}
+nav a>i svg{width:23px;height:23px}
 nav{left:8px;right:8px}
 nav a{font-size:9.5px;white-space:nowrap;overflow-wrap:normal;letter-spacing:-.1px;padding:7px 0 6px}
 #garage{display:grid;gap:6px}
