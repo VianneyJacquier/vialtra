@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '3.96';
+const VERSION = '3.97';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -915,7 +915,7 @@ function renderPlan(pr, b, prof, C, p, pris) {
   const remplis = f => { const g = new Map(); (f || []).forEach(({ x, v }) => { const e = g.get(x.id) || { x, pleins: 0, part: 0 }; if (v >= x.ml / 1000 - 0.05) e.pleins++; else e.part += v; g.set(x.id, e); });
     return [...g.values()].map(({ x, pleins, part }) => [pleins ? `${pleins > 1 ? pleins + ' × ' : ''}${esc(x.nom)} ${fr(x.ml, 0)} ml : ${contenu(x)}` : '', part ? `${esc(x.nom)} ${fr(x.ml, 0)} ml : ${fr(part)} L seulement${typeCt(x) === 'elec' ? `, ${past(pp(x))}` : ''}` : ''].filter(Boolean).join(' ; ')); };
   const toutPlein = Math.abs((S0.litres || 0) - pris.reduce((t, x) => t + x.n * x.ml / 1000, 0)) < 0.05;
-  etapes.push({ titre: 'Départ', meta: heureA(0), resume: toutPlein ? 'Tout plein' : `${fr(S0.litres || 0)} L`, lignes: [...remplis(S0.fill), S0.manger?.n ? `${por(S0.manger.n)} dans les poches` : ''].filter(Boolean) });
+  etapes.push({ titre: 'Emporte avec toi', meta: `départ ${heureA(0)}`, resume: toutPlein ? 'Tout plein' : `${fr(S0.litres || 0)} L`, lignes: [...remplis(S0.fill), S0.manger?.n ? `${por(S0.manger.n)} dans les poches` : ''].filter(Boolean) });
   pr.stops.slice(1, -1).forEach(s => {
     const L = [], achat = s.manger?.n || 0;
     if (s.cand && !s.remplir && !achat) return; // 3.87 : lieu proposé, rien à y faire
