@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '3.95';
+const VERSION = '3.96';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -407,6 +407,11 @@ function hauteurSoleil(d, lat, lon) {
   return 90 - Math.acos(Math.max(-1, Math.min(1, cz))) / r;
 }
 const LIEU_DEFAUT = { lat: 46.6, lon: 2.4, nom: 'centre de la France' };
+// Moment de la sortie (t = heures depuis le départ) à l'heure de la journée, avec le jour si la sortie passe minuit
+function heureA(t, total = chrono()?.total || 0) {
+  const d0 = debutSortie(), d = new Date(Math.round((d0.getTime() + t * 3600e3) / 6e4) * 6e4), fin = new Date(d0.getTime() + Math.max(t, total) * 3600e3);
+  return `${fin.toDateString() !== d0.toDateString() ? d.toLocaleDateString('fr-FR', { weekday: 'short' }) + ' ' : ''}${d.getHours()} h ${String(d.getMinutes()).padStart(2, '0')}`;
+}
 function debutSortie() {
   const d = $('sdate').value || today(), [hh, mm] = ($('cafdep').value || '08:00').split(':').map(Number);
   const [y, mo, j] = d.split('-').map(Number); return new Date(y, mo - 1, j, hh, mm || 0);
@@ -902,7 +907,6 @@ function renderPlan(pr, b, prof, C, p, pris) {
   const el = $('rplan'); if (!el) return;
   { const w = document.querySelector('#v-calcul main .wrap'), d = w?.querySelector('.hypd'); if (d && d.parentElement !== w) { const h = d.nextElementSibling; w.append(d); if (h?.matches('p.hint')) w.append(h); } }
   if (!pr) { el.innerHTML = '<p class="empty">Remplis d\'abord <a href="#sortie">Ma sortie</a>.</p>'; $('rtot').textContent = ''; return; }
-  const heure = c => { const m = Math.round(c * 60) % 1440; return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
   const pp = x => ppCt(x), past = n => `${n} pastille${n > 1 ? 's' : ''}`;
   const contenu = x => { const t = typeCt(x); return t === 'elec' ? `eau + ${past(pp(x))} par ${esc(x.nom.toLowerCase())}` : t === 'energ' ? `boisson énergétique${+x.g ? ` (${fr(+x.g, 0)} g)` : ''}` : 'eau plate'; };
   const ct = x => `${x.n > 1 ? x.n + ' × ' : ''}${esc(x.nom)} ${fr(x.ml, 0)} ml`;
@@ -911,7 +915,7 @@ function renderPlan(pr, b, prof, C, p, pris) {
   const remplis = f => { const g = new Map(); (f || []).forEach(({ x, v }) => { const e = g.get(x.id) || { x, pleins: 0, part: 0 }; if (v >= x.ml / 1000 - 0.05) e.pleins++; else e.part += v; g.set(x.id, e); });
     return [...g.values()].map(({ x, pleins, part }) => [pleins ? `${pleins > 1 ? pleins + ' × ' : ''}${esc(x.nom)} ${fr(x.ml, 0)} ml : ${contenu(x)}` : '', part ? `${esc(x.nom)} ${fr(x.ml, 0)} ml : ${fr(part)} L seulement${typeCt(x) === 'elec' ? `, ${past(pp(x))}` : ''}` : ''].filter(Boolean).join(' ; ')); };
   const toutPlein = Math.abs((S0.litres || 0) - pris.reduce((t, x) => t + x.n * x.ml / 1000, 0)) < 0.05;
-  etapes.push({ titre: 'Départ', meta: heure(S0.clock), resume: toutPlein ? 'Tout plein' : `${fr(S0.litres || 0)} L`, lignes: [...remplis(S0.fill), S0.manger?.n ? `${por(S0.manger.n)} dans les poches` : ''].filter(Boolean) });
+  etapes.push({ titre: 'Départ', meta: heureA(0), resume: toutPlein ? 'Tout plein' : `${fr(S0.litres || 0)} L`, lignes: [...remplis(S0.fill), S0.manger?.n ? `${por(S0.manger.n)} dans les poches` : ''].filter(Boolean) });
   pr.stops.slice(1, -1).forEach(s => {
     const L = [], achat = s.manger?.n || 0;
     if (s.cand && !s.remplir && !achat) return; // 3.87 : lieu proposé, rien à y faire
@@ -921,14 +925,14 @@ function renderPlan(pr, b, prof, C, p, pris) {
     if (achat) L.push(`Achète ${por(achat)}.`);
     if (s.resto && !L.length) L.push(`Repas assis${s.nom ? ' : ' + esc(s.nom) : ''}.`);
     const type = s.resto ? 'Resto' : s.cim ? 'Cimetière (eau probable)' : s.type === 'eau' ? "Point d'eau" : s.ferme ? 'Commerce fermé' : 'Magasin';
-    etapes.push({ titre: `Km ${fr(s.km, 0)} · ${esc(type)}`, meta: heure(s.clock), resume: [s.remplir ? 'Remplir' : '', achat ? `${achat} portions` : ''].filter(Boolean).join(' + ') || (s.resto ? 'Repas' : 'Rien à faire'), lignes: L, rien: !s.remplir && !achat && !s.resto, t: s.clock });
+    etapes.push({ titre: `Km ${fr(s.km, 0)} · ${esc(type)}`, meta: heureA(s.t), resume: [s.remplir ? 'Remplir' : '', achat ? `${achat} portions` : ''].filter(Boolean).join(' + ') || (s.resto ? 'Repas' : 'Rien à faire'), lignes: L, rien: !s.remplir && !achat && !s.resto, t: s.t });
   });
   { const pf = { ...PROFIL_DEFAUT, ...S().profil }, c = chrono();
-    lireSiestes().forEach(s => { const m = s.min ?? (+pf.sieste || 0); etapes.push({ titre: `${m >= 60 ? "Dormir" : "Sieste"}${c ? ' · km ' + fr(c.kA(s.h), 0) : ''}`, meta: heure(S0.clock + s.h), resume: `${fr(m, 0)} min`, lignes: [m >= 60 ? `Sommeil de ${hm(m / 60)}.` : `Micro-sieste de ${fr(m, 0)} min.`], t: S0.clock + s.h, rien: true }); });
+    lireSiestes().forEach(s => { const m = s.min ?? (+pf.sieste || 0); etapes.push({ titre: `${m >= 60 ? "Dormir" : "Sieste"}${c ? ' · km ' + fr(c.kA(s.h), 0) : ''}`, meta: heureA(s.h), resume: `${fr(m, 0)} min`, lignes: [m >= 60 ? `Sommeil de ${hm(m / 60)}.` : `Micro-sieste de ${fr(m, 0)} min.`], t: s.h, rien: true }); });
     const mil = etapes.splice(1).sort((x, y) => x.t - y.t); etapes.push(...mil); }
   const fin = pr.stops.at(-1);
   if (!pr.stops.slice(1, -1).some(s => s.remplir || s.manger?.n || s.resto)) etapes.push({ titre: 'En route', meta: '', resume: 'Rien à racheter', lignes: ['Rien à racheter en route : tout part du départ.'] });
-  etapes.push({ titre: `Arrivée · km ${fr(fin.km, 0)}`, meta: heure(fin.clock), resume: '', lignes: [] });
+  etapes.push({ titre: `Arrivée · km ${fr(fin.km, 0)}`, meta: heureA(fin.t), resume: '', lignes: [] });
   el.innerHTML = etapes.map((e, i) => e.lignes.length
     ? `<details class="vignette rvig${e.rien ? ' rien' : ''}"${e.rien ? '' : ' open'}><summary><b>${e.titre}<small>${e.meta}</small></b><span>${esc(e.resume)}</span></summary><ul class="rl">${e.lignes.map(l => `<li>${l}</li>`).join('')}</ul></details>`
     : `<div class="vignette rvig fin"><div class="rfin"><b>${e.titre}<small>${e.meta}</small></b></div></div>`).join('') + pr.alertes.map(t => `<div class="warn">${esc(t)}</div>`).join('');
@@ -983,7 +987,6 @@ function planCafeine(h) {
   for (const t of cand.filter(nuit)) if (prises.length < nmax && libre(t)) prises.push(t);
   for (const t of cand) if (prises.length < nmax && libre(t)) prises.push(t);
   prises.sort((x, y) => x - y);
-  const heure = t => { const l = (dep + t) % 24, m = Math.round(l * 60) % 1440; return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
   const poids = +p.pcy || 0, total = prises.length * mg;
   const nom = (p.cafnom || '').trim() || (CAF_TYPES.find(x => x[0] === p.caftype)?.[1] || 'produit caféiné').replace(/ \d+ mg$/, '').toLowerCase();
   const alertes = [];
@@ -993,7 +996,7 @@ function planCafeine(h) {
   if (total > 400) alertes.push(`${total} mg en tout : au-delà des 400 mg par 24 h que l'EFSA juge sans risque pour un adulte au quotidien. Sur une épreuve de plus de 24 h, regarde le total par tranche de 24 h.`);
   out.innerHTML = (prises.length
     ? `<div class="grid"><div class="fig key"><b>${prises.length}</b><span>prise${prises.length > 1 ? 's' : ''} de ${mg} mg (${esc(nom)}) à emporter, soit ${total} mg</span></div></div>
-       <div class="scroll"><table><thead><tr><th>Prise</th><th>Heure de course</th><th>Heure</th><th></th></tr></thead><tbody>${prises.map((t, i) => `<tr><td>${i + 1}</td><td>${hm(t)}</td><td>${heure(t)}</td><td>${nuit(t) ? 'nuit' : ''}</td></tr>`).join('')}</tbody></table></div>`
+       <div class="scroll"><table><thead><tr><th>Prise</th><th>Heure</th><th></th></tr></thead><tbody>${prises.map((t, i) => `<tr><td>${i + 1}</td><td>${heureA(t)}</td><td>${nuit(t) ? 'nuit' : ''}</td></tr>`).join('')}</tbody></table></div>`
     : `<p class="empty">Aucune prise : la sortie est plus courte que ${debut} h, ou les siestes et l'écart minimum ne laissent pas de créneau.</p>`) +
     alertes.map(t => `<div class="warn">${esc(t)}</div>`).join('') +
     `<p class="hint">Plan : rien les ${debut} premières heures, puis une prise au plus toutes les ${fr(inter)} h, la nuit en priorité, jamais dans les 2 h avant une micro-sieste. Repères : <a href="https://www.efsa.europa.eu/en/topics/topic/caffeine">EFSA</a> (200 mg ou environ 3 mg/kg par prise, 400 mg par 24 h, et 100 mg peuvent déjà gêner le sommeil) et <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC7777221/">ISSN 2021</a> (effet dès 2 à 3 mg/kg, à tester à l'entraînement). Produit à choisir dans <a href="#reglages">Profil</a>.</p>`;
@@ -1013,7 +1016,7 @@ function pointsExport() {
   const g = sortie.gpx; if (!g) return [];
   const L = (sortie.osm?.points || []).filter(o => o.ok).map(o => ({ km: o.km, cle: o.type, desc: [o.nom, o.oh && !o.h24 ? 'horaires : ' + o.oh : '', o.h24 ? 'ouvert 24 h/24' : '', o.tel].filter(Boolean).join(' · '), lat: o.lat, lon: o.lon }));
   lireRavitos().forEach(r => { if (!noms[Math.round(r.km)] && !L.some(x => Math.abs(x.km - r.km) < 0.5)) L.push({ km: r.km, cle: r.eau ? 'eau' : 'manuel', desc: r.eau ? "Point d'eau prévu" : 'Pause prévue' }); });
-  const c = chrono(); lireSiestes().map(s => s.h).forEach(h => { if (c) { const k = c.kA(h); if (!L.some(x => x.cle === 'dodo' && Math.abs(x.km - k) < 2)) L.push({ km: k, cle: 'sieste', desc: `Micro-sieste prévue (${fr(h)} h de course)` }); } });
+  const c = chrono(); lireSiestes().map(s => s.h).forEach(h => { if (c) { const k = c.kA(h); if (!L.some(x => x.cle === 'dodo' && Math.abs(x.km - k) < 2)) L.push({ km: k, cle: 'sieste', desc: `Micro-sieste prévue vers ${heureA(h)}` }); } });
   return L.map(p => { const pos = p.lat != null ? p : posA(g, p.km); const [court, sym] = SYM[p.cle] || SYM.manuel; return { ...p, lat: pos.lat, lon: pos.lon, nom: `${court} km ${Math.round(p.km)}`, sym }; }).sort((a, b) => a.km - b.km);
 }
 const xml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -1268,7 +1271,7 @@ function renderOsm() {
   const P = sortie.osm?.points, hiver = [10, 11, 0, 1, 2].includes(new Date().getMonth());
   $('osmtitre').textContent = `Trace ${g.nom} · ${fr(g.km, 0)} km${g.dplus ? ` · ${fr(g.dplus, 0)} m D+` : ' · sans altitude'}`;
   const R = (P || []).map((o, i) => ({ o, i })).filter(x => x.o.type !== 'dodo' && x.o.type !== 'resto'), D = (P || []).map((o, i) => ({ o, i })).filter(x => x.o.type === 'dodo');
-  const clock = k => { const d = new Date(debutSortie().getTime() + tempsA(k) * 3600e3); return `${d.toLocaleDateString('fr-FR', { weekday: 'short' })} ${d.getHours()} h ${String(d.getMinutes()).padStart(2, '0')}`; };
+  const total = chrono()?.total || 0, clock = k => heureA(tempsA(k), total);
   const siestes = lireSiestes().map(s => s.h);
   // 3.88 : plusieurs nuits → pour chaque nuit, les lieux où dormir autour de l'endroit où tu seras ; le sommeil compte dans l'arrivée
   const dodoH = +S().profil?.dodoH || 3, nuits = (calculNuit()?.periodes || []).filter(n => n.duree >= 3);
@@ -1306,7 +1309,7 @@ document.addEventListener('click', e => {
   const h = e.target.dataset?.sieste; if (h == null) return;
   if (e.target.dataset.pt != null) sortie.osm.points[+e.target.dataset.pt].ok = true;
   const mn = e.target.dataset.smin, l = $('cafsieste').value.split(/[;,\s]+/).filter(t => parseFloat(t) > 0); if (!l.some(t => parseFloat(t) === +h)) l.push(String(+h) + (mn ? '@' + mn : '')); $('cafsieste').value = l.sort((a, b) => parseFloat(a) - parseFloat(b)).join(', ');
-  memoCalc(); calc(); renderChecklist(); renderOsm(); renderArrets(); toast(e.target.dataset.smin ? `${hm(+e.target.dataset.smin / 60)} de sommeil ajoutées, l'heure d'arrivée est recalculée.` : `Sieste prévue à ${fr(+h)} h de course.`);
+  memoCalc(); calc(); renderChecklist(); renderOsm(); renderArrets(); toast(e.target.dataset.smin ? `${hm(+e.target.dataset.smin / 60)} de sommeil ajoutées, l'heure d'arrivée est recalculée.` : `Sieste prévue vers ${heureA(+h)}.`);
 });
 $('osmoubli').addEventListener('click', () => { sortie.gpx = null; sortie.osm = null; memoSortie(); $('gpx').value = ''; $('gpxinfo').textContent = 'Trace retirée.'; renderOsm(); calc(); renderChecklist(); });
 renderOsm();
