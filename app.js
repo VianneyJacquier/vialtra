@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '3.92';
+const VERSION = '3.93';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -1924,7 +1924,7 @@ $('pzi').addEventListener('click', () => { const t = $('pzib'); t.hidden = !t.hi
    Estimation en haut, « Valider ma sortie » en bas, bord rouge « À remplir » s'il manque de quoi calculer. */
 var SSEC = [], sAuto = true;
 { const f = $('sf'), carte = t => [...f.querySelectorAll(':scope > .rcard')].find(c => c.querySelector('.rch b')?.textContent.trim() === t);
-  const grp = (k, t, nodes) => { const d = document.createElement('details'); d.className = 'vignette svig'; d.dataset.ssec = k; d.innerHTML = `<summary><b>${t}</b><span></span></summary>`; nodes[0].before(d); nodes.forEach(n => d.appendChild(n)); d.querySelectorAll('.rch').forEach(h => { if (h.querySelector('b')?.textContent.trim() === t) h.hidden = true; }); SSEC.push({ k, t, c: d }); };
+  const grp = (k, t, nodes) => { const d = document.createElement('details'); d.className = 'vignette svig'; d.dataset.ssec = k; d.innerHTML = `<summary><b>${t}</b><span></span></summary>`; nodes[0].before(d); nodes.forEach(n => d.appendChild(n)); /* une seule carte dans la vignette : son titre fait doublon, quel que soit son texte */ const H = d.querySelectorAll('.rch'); H.forEach(h => { if (H.length === 1 || h.querySelector('b')?.textContent.trim() === t) h.hidden = true; }); SSEC.push({ k, t, c: d }); };
   const gpx = carte('Trace GPX'), par = carte('Parcours'), qd = carte('Date et météo'), sac = carte('Boissons et caféine'), pz = f.querySelector(':scope > details.plus');
   gpx.style.marginTop = '';
   { const w = document.createElement('div'); w.className = 'wide'; w.appendChild($('slieu')); qd.querySelector('.form').appendChild(w); }
