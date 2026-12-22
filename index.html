@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E1A1F">
+<meta name="description" content="Carnet de préparation ultra-endurance : checklist matériel, eau, sodium et glucides par tronçon, notes, entretien du vélo. Fonctionne hors ligne, données gardées sur ton téléphone.">
+<title>Vialtra</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ===== Première ouverture ===== -->
+<section id="v-bienvenue" hidden>
+<header><div class="wrap">
+<h1>Bienvenue dans Vialtra</h1>
+<p>Tout reste sur ce téléphone : pas de compte, pas de serveur. Ça marche aussi sans réseau.</p>
+</div></header>
+<main><div class="wrap">
+<h2>Deux infos pour commencer</h2>
+<p class="hint">Modifiable ensuite. Sert aux pressions de pneus et à la caféine.</p>
+<div class="form">
+<label>Poids (kg)<input id="w_pcy" type="number" inputmode="decimal" min="30" max="200" placeholder="ex. 75"></label>
+<label>Type de vélo<select id="w_typev"><option value="gravel">Gravel</option><option value="route">Route</option><option value="vtt">VTT</option></select></label>
+</div>
+<h2>Ta checklist de départ</h2>
+<div class="choix">
+<button type="button" class="carte" data-start="modele"><b>Partir d'un modèle ultra-vélo</b><span>80 éléments, ajustés selon la durée, la météo et la nuit : réparation, vêtements, électronique, sécurité… Tu modifies ensuite ce que tu veux.</span></button>
+<button type="button" class="carte" data-start="vide"><b>Partir d'une liste vide</b><span>Tu construis ta liste toi-même, catégorie par catégorie.</span></button>
+</div>
+<p class="hint">Tu pourras ensuite régler l'appli sur ta propre sudation et tes contenants dans Profil.</p>
+<h2>Tu as déjà une sauvegarde ?</h2>
+<label>Fichier de sauvegarde<input id="wimp" type="file" accept=".json,.txt,application/json,text/plain"></label>
+<p class="hint" id="wimpmsg"></p>
+</div></main>
+</section>
+
+<!-- ===== Checklist ===== -->
+<section id="v-accueil" hidden>
+<header><div class="wrap">
+<div class="accueilhaut"><h1>Vialtra<small id="salut" hidden></small></h1><div class="ronds"><button type="button" id="introbtn" class="rond" aria-expanded="false" aria-label="À quoi sert l'appli">?</button><a href="#reglages" class="rond" aria-label="Profil"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg></a><button type="button" class="rond" data-theme-btn aria-label="Affichage"></button></div></div>
+<div id="intro"><p><b>Vialtra prépare tes sorties d'endurance</b>, à vélo : route, gravel, VTT ou bikepacking. Une checklist, l'eau et la nourriture à emporter, les points de ravitaillement et les pauses sur ta trace : tout au même endroit.</p>
+<p class="introtitre">Pour bien démarrer</p>
+<ol class="introliste">
+<li><b>Profil</b> (silhouette en haut), une seule fois : poids, sudation, glucides, vélos, contenants et lumières. Tu y trouves aussi l'entretien du vélo et tes notes.</li>
+<li><b>Ma sortie</b>, à chaque sortie : activité, distance, dénivelé ou trace GPX, date et météo. Tout le reste s'adapte.</li>
+<li><b>Prépare ton aventure</b> : ta checklist, filtrée selon la sortie (froid, pluie, nuit, durée).</li>
+<li><b>Ravito</b> : eau, sel et glucides à emporter, où recharger en route, où dormir ou manger, et l'export vers ton compteur.</li>
+</ol>
+<p class="introtitre">Pendant et après</p>
+<ul class="introliste">
+<li><b>Affichage</b> (rond en haut à droite) : chaque appui passe de Auto à Jour, puis à Nuit. En Auto, l'appli passe en sombre quand ton téléphone est en mode sombre ou quand le soleil est couché là où tu es.</li>
+</ul>
+<p class="hint">Tout reste sur ton téléphone, même sans réseau.</p></div>
+<a id="regalerte" class="regalerte" href="#reglages" hidden>Complète ton profil pour des calculs justes ›</a>
+<a id="savalerte" class="regalerte" href="#reglages" hidden>Sauvegarde ta dernière version ›</a>
+<div id="chiffres" class="chiffres" hidden></div>
+</div></header>
+<main><div class="wrap"><div id="tuiles" class="tuiles"></div></div></main>
+</section>
+<section id="v-sortie" hidden>
+<header><div class="wrap"><h1>Ma sortie</h1><p>Décris ta sortie, l'appli calcule ce qu'il faut emporter.</p></div></header>
+<main><div class="wrap" id="sortiehote"></div></main>
+</section>
+<section id="v-checklist" hidden>
+<header><div class="wrap">
+<h1 data-titre="checklist">Prépare ton aventure</h1>
+<p>Coche au fil de ta préparation, rien ne manquera au départ.</p>
+<div class="piste" id="piste" role="progressbar" aria-label="Bike préparé" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+<div class="bar"><i id="prog"></i></div>
+<svg class="drapeau" viewBox="0 0 18 26" aria-hidden="true"><path d="M3 2v23" stroke="#e6f5c8" stroke-width="2"/><path d="M4 3h12v9H4z" fill="#fff"/><path d="M4 3h3v3H4zM10 3h3v3h-3zM7 6h3v3H7zM13 6h3v3h-3zM4 9h3v3H4zM10 9h3v3h-3z" fill="#10201c"/></svg>
+<svg class="velo" id="pvelo" viewBox="0 0 40 26" aria-hidden="true"><g class="roue"><circle cx="9" cy="18" r="6.5"/><path d="M9 11.5v13M2.5 18h13"/></g><g class="roue r2"><circle cx="31" cy="18" r="6.5"/><path d="M31 11.5v13M24.5 18h13"/></g><path class="cadre" d="M9 18l6-10h12l4 10M15 8l5 10H9M20 18l7-10M13 5h5M27 8l-1-3h4"/><circle cx="21" cy="3.5" r="2.4" fill="#ff6f59" stroke="none"/></svg>
+</div>
+<div id="status"></div>
+</div></header>
+<main><div class="wrap">
+<details class="sortie vignette" id="sortie" data-bloc="sortie">
+<summary><b>Ma sortie</b><span id="sresume"></span></summary>
+<form id="sf" onsubmit="return false">
+<div class="rcard" style="margin-top:12px"><div class="rch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19c3 0 3-6 7-6s3 4 7 4"/><circle cx="4" cy="19" r="1.5"/><circle cx="19" cy="7" r="2"/><path d="M19 9v4"/></svg><b>Trace GPX</b></div><div class="form">
+<label class="wide filebox"><input id="gpx" type="file" accept=".gpx,application/gpx+xml"><span class="hint" id="gpxinfo">Remplit la distance et le dénivelé, puis cherche l'eau et les commerces près de la trace.</span></label>
+</div></div>
+<div id="osmbox" class="osmbox" hidden><p class="lbl" id="osmtitre"></p><p class="hint" id="osmetat"></p><div id="osmliste"></div><p class="hint">Où dormir et où manger assis : dans <a href="#calcul">Ravito</a>.</p><div class="row"><button type="button" class="ghost small" id="osmgo">Chercher</button><button type="button" class="ghost small" id="osmoubli">Retirer la trace</button></div></div>
+<div class="rcard"><div class="rch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19c3 0 3-6 7-6s3 4 7 4"/><circle cx="4" cy="19" r="1.5"/><circle cx="19" cy="7" r="2"/><path d="M19 9v4"/></svg><b>Parcours</b></div><div class="form">
+<label class="wide" id="svelobox" hidden>Vélo pour cette sortie<select id="svelo" class="choixvelo"></select></label>
+<label>Distance (km)<input id="km" type="number" inputmode="decimal" min="1" value="200"></label>
+<label>Terrain<select id="s_terrain"><option value="route">Vélo de route</option><option value="gravel">Gravel roulant</option><option value="cassant">Gravel cassant, montagne</option><option value="vtt">VTT</option><option value="bikepacking">Bikepacking (vélo chargé)</option></select></label>
+<label>Dénivelé positif (m)<input id="dplus" type="number" inputmode="numeric" min="0" step="100" placeholder="ex. 4000"></label>
+<label id="vbox" data-info="Plus une sortie est longue, plus on roule lentement. L'appli calcule cette vitesse selon la durée prévue, à partir de ta vitesse sur 5 h (Profil, Temps) et des bilans de tes sorties. Si tu la modifies, ta valeur est gardée.">Vitesse sur le plat (km/h)<input id="v" type="number" inputmode="decimal" min="5" value="19"><span class="hint" id="vinfo"></span></label>
+<label id="allurebox" hidden>Allure sur le plat (min/km)<input id="allure" type="text" inputmode="decimal" placeholder="6:00"></label>
+</div></div>
+<div class="rcard"><div class="rch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg><b>Date et météo</b></div><div class="form">
+<label>Température prévue (°C)<input id="temp" type="number" inputmode="numeric" min="-25" max="50" step="1" value="15"><input id="c" type="hidden" value="tempere"></label>
+<label data-info="La température la plus basse prévue, souvent en fin de nuit. Elle décide des vêtements chauds de la checklist. Laisse vide si elle est proche de la température prévue.">Au plus froid (°C)<input id="tmin" type="number" inputmode="numeric" min="-25" max="50" step="1" placeholder="ex. 4"></label>
+<label>Date de la sortie<input id="sdate" type="date"></label>
+<label>Heure de départ<input id="cafdep" type="time" value="08:00"></label>
+<div class="wide nuitbox"><p id="tempsinfo"></p><p id="nuitinfo"></p><button type="button" class="ghost small" id="slieu">Soleil : utiliser ma position</button></div>
+<label class="check" style="color:var(--ink)"><input id="s_pluie" type="checkbox"> Pluie annoncée</label>
+</div></div>
+<div class="rcard"><div class="rch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8h12l1 13H5z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg><b>Boissons et caféine</b></div><div class="form">
+<label class="check" style="color:var(--ink)"><input id="cafon" type="checkbox"> Caféine prévue</label>
+<div class="wide"><span class="lbl">Je prends</span><div id="pris" class="chips"></div></div>
+</div></div>
+<details class="plus rcard"><summary>Pauses et micro-siestes</summary>
+<div class="form">
+<label hidden>Pauses<input id="rav" type="text"></label>
+<label hidden>Siestes<input id="cafsieste" type="text"></label>
+<label class="wide" data-info="Les pauses de quelques minutes que tu ne prévois pas : enlever une veste, attraper une barre, répondre au téléphone. 5 min par heure, c'est une valeur courante. Elles comptent dans le temps total et l'heure d'arrivée.">Petits arrêts (min par heure)<input id="parr" type="number" inputmode="numeric" min="0" max="30" value="5"></label>
+<div class="wide pzadd"><span class="lbl">Arrêts prévus</span><button type="button" class="info" id="pzi" aria-label="Explication" aria-expanded="false">i</button></div>
+<p class="wide infob" id="pzib" hidden>Les vrais arrêts, au km où ils tombent.&#10;Magasin : tu achètes à boire et à manger. Point d'eau : tu remplis tes gourdes. Sieste : tu dors un peu ; l'appli ne prévoit pas de caféine dans les 2 h avant.&#10;Laisse la durée vide pour garder la durée habituelle.&#10;Ils comptent dans l'eau et la nourriture à emporter, et dans l'heure d'arrivée.</p>
+<div class="wide" id="pzl"></div>
+<div class="wide"><button type="button" class="ghost small" id="pzadd">+ Ajouter un arrêt</button></div>
+</div>
+</details>
+<button type="button" id="svalide" class="valide">Valider ma sortie</button>
+</form>
+</details>
+<div id="cats"></div>
+<div id="editor" hidden></div>
+<div class="row basliste"><button type="button" id="editlist" class="crayon">Modifier la liste</button><button type="button" class="ghost" id="reset">Tout décocher</button></div>
+</div></main>
+</section>
+
+<!-- ===== Calcul ===== -->
+<section id="v-calcul" hidden>
+<header><div class="wrap">
+<h1>Ravito</h1><p>Ce qu'il faut boire et manger pour aller au bout, et où.</p>
+<p id="calcresume" hidden></p>
+<p hidden><a class="btnlien" href="#checklist" id="modsortie">Modifier ma sortie</a></p>
+</div></header>
+<main><div class="wrap">
+<div class="warn" id="w" hidden></div>
+<div id="rplan"></div>
+<p class="hint" id="arsans">Importe ta trace GPX dans <a href="#sortie">Ma sortie</a> pour trouver où dormir et où manger près de la route.</p>
+<details class="vignette xvig" data-xsec="dodo" hidden><summary><b>Où dormir</b><span></span></summary><div id="osmdodo"></div></details>
+<details class="vignette xvig" data-xsec="resto" hidden><summary><b>Où manger assis</b><span></span></summary><div id="osmresto"></div></details>
+<details class="vignette xvig" data-xsec="gps" id="gpxexp" hidden><summary><b>Envoyer sur mon GPS</b><span></span></summary><div class="gpxexp"><p id="gpxexpres" class="hint"></p><button type="button" id="gpxexpgo">Exporter la trace (.gpx)</button><p id="gpxexpinfo" class="hint"></p><p class="hint">Ensuite : Garmin Connect ou Wahoo ou Coros → importer un parcours, puis synchronise ton compteur.</p></div></details>
+<div hidden><div class="grid" id="out"></div><div class="grid" id="ravfigs"></div><div id="seg"></div></div>
+<h2>Caféine</h2>
+
+<div id="cafout"></div>
+<details class="plus hypd"><summary>Détail du calcul</summary><p id="rtot"></p><ul class="hyp" id="hyp"></ul></details>
+<p class="hint">Ces chiffres viennent de ton profil. <a href="#reglages">Ajuste-les dans Profil</a> après avoir mesuré ce que tu bois réellement.</p>
+</div></main>
+</section>
+
+<!-- ===== Notes ===== -->
+<section id="v-notes" hidden>
+<header><div class="wrap">
+<h1>Notes</h1>
+<p>Note ce qui a marché ou coincé, pour faire mieux la prochaine fois.</p>
+</div></header>
+<main><div class="wrap">
+<details class="vignette nvig" data-nsec="new" open><summary><b>Nouvelle note</b><span>Écrire ou dicter</span></summary><form id="nf" class="form" onsubmit="return false">
+<label class="wide">Note<textarea id="ntxt" placeholder="ex. Crampes au km 180, pas assez salé. Gel coco écœurant après 8 h."></textarea></label>
+<label>Thème<select id="ntag"><option>Sortie</option><option>Course</option><option>Nutrition</option><option>Matériel</option><option>Corps</option><option>Divers</option></select></label>
+<label>Date<input id="ndate" type="date"></label>
+<div class="row wide"><button type="submit" id="nsave">Enregistrer</button><button type="button" class="mic" id="nmic" hidden aria-pressed="false">Dicter</button><button type="button" class="ghost" id="ncancel" hidden>Annuler la modification</button></div>
+</form></details>
+<details class="vignette nvig" data-nsec="list"><summary><b>Mes notes</b><span id="ncount"></span></summary><div class="form"><label>Rechercher<input id="nq" type="search" placeholder="crampes, gel, pluie…"></label><label>Thème<select id="nfilt"><option value="">Tous</option><option>Sortie</option><option>Course</option><option>Nutrition</option><option>Matériel</option><option>Corps</option><option>Divers</option></select></label></div>
+<div class="list" id="nlist"></div></details>
+</div></main>
+</section>
+
+<!-- ===== Vélo ===== -->
+<section id="v-velo" hidden>
+<header><div class="wrap">
+<h1 id="vtitle">Mon vélo</h1>
+<p>Note chaque entretien, l'appli te dit quand le refaire.</p>
+</div></header>
+<main><div class="wrap">
+<div class="grid" id="vfigs" hidden></div>
+<details class="vignette vvig" data-vsec="velo"><summary><b>Le vélo</b><span></span></summary><div class="form">
+<label id="vchoixbox" class="wide" hidden>Vélo<select id="vchoix" class="choixvelo"></select></label>
+<label>Nom du vélo<input id="vnom" type="text" placeholder="ex. Gravel de course"></label>
+<label>Compteur actuel (km)<input id="vkm" type="number" inputmode="numeric" min="0"></label>
+</div>
+</details>
+<div id="vsuivis"></div>
+<details class="vignette vvig" data-vsec="pieces"><summary><b>Pièces changées</b><span></span></summary><div class="wear" id="wear"></div></details>
+<details class="vignette vvig" data-vsec="noter"><summary><b>Noter une intervention</b><span></span></summary><form id="ef" class="form" onsubmit="return false">
+<label>Type<select id="etype"><option>Nettoyage</option><option>Lubrification chaîne</option><option>Pièce changée</option><option>Préventif tubeless</option><option>Révision</option><option>Réparation</option><option>Autre</option></select></label>
+<label>Pièce<input id="epiece" type="text" list="pieces" placeholder="ex. Chaîne"></label>
+<label>Date<input id="edate" type="date"></label>
+<label>Kilométrage<input id="ekm" type="number" inputmode="numeric" min="0"></label>
+<label>Coût (€)<input id="ecout" type="number" inputmode="decimal" min="0" step="0.01"></label>
+<label class="wide">Détail<input id="enote" type="text" placeholder="ex. Chaîne 12 vitesses, cassette usée aussi"></label>
+<datalist id="pieces"><option>Chaîne</option><option>Cassette</option><option>Plateau</option><option>Plaquettes avant</option><option>Plaquettes arrière</option><option>Pneu avant</option><option>Pneu arrière</option><option>Patte de dérailleur</option><option>Câble ou durite</option><option>Guidoline</option><option>Roulements</option></datalist>
+<div class="row wide"><button type="submit" id="esave">Enregistrer</button><button type="button" class="ghost" id="ecancel" hidden>Annuler la modification</button></div>
+</form></details>
+<details class="vignette vvig" data-vsec="histo"><summary><b>Historique</b><span></span></summary><div class="list" id="elist"></div></details>
+<details class="vignette vvig" data-vsec="press"><summary><b>Pression des pneus</b><span></span></summary><div class="panel" id="pconseil"></div><div id="press"></div></details>
+</div></main>
+</section>
+
+<!-- ===== Paramètres ===== -->
+<section id="v-reglages" hidden>
+<header><div class="wrap">
+<h1>Profil</h1>
+<p>Remplis-le une fois, tous les calculs s'adaptent à toi.</p>
+</div></header>
+<main><div class="wrap">
+<form id="vf" onsubmit="return false">
+<div class="rcard"><div class="rch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg><b>Moi</b></div><div class="form"><label>Prénom<input id="p_prenom" type="text" autocomplete="given-name" maxlength="30"></label><label>Poids (kg)<input id="p_pcy" type="number" inputmode="decimal" min="30" max="200"></label></div>
+</div>
+<div class="rcard"><div class="rch" data-info="1. Pèse-toi nu, après être allé aux toilettes.&#10;2. Roule au moins 1 h dehors. Note la température et ce que tu bois.&#10;3. Sèche-toi, puis repèse-toi nu, avant de boire ou d'aller aux toilettes.&#10;4. Poids perdu (kg) + litres bus = litres transpirés, à diviser par les heures.&#10;5. Écris le résultat sur la ligne de sa température : il remplace l'estimation (✓) et recale les autres lignes.&#10;* Une pesée par tranche donne des valeurs fiables.&#10;* En intérieur, mets un ventilateur, sinon le résultat est faussé."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c3 4.5 6 8 6 11.5a6 6 0 0 1-12 0C6 11 9 7.5 12 3z"/></svg><b>Sudation</b></div>
+<div class="form sudchoix">
+<label>Je transpire<select id="p_transp"><option value="peu">Peu</option><option value="moyen" data-c="Moyen">Moyennement</option><option value="beaucoup">Beaucoup</option></select></label>
+<label>Traces de sel sur les vêtements<select id="p_selv"><option value="non">Non</option><option value="parfois">Parfois</option><option value="souvent">Souvent</option></select></label>
+</div>
+<p class="hint" id="sudchoixinfo"></p>
+<div class="row" id="sudrazbox" hidden><button type="button" class="ghost small" id="sudraz">Revenir aux valeurs estimées</button></div>
+<div id="sudtab"></div>
+</div>
+<div class="rcard"><div class="rch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><b>Carburant</b></div><div class="form">
+<label data-info="Tes muscles brûlent du sucre pour avancer, et tes réserves s'épuisent en 1 h 30 à 2 h. Ce chiffre dit combien en manger par heure pour ne pas tomber en panne. Commence vers 40 à 60 g/h, puis monte petit à petit à l'entraînement, jusqu'à 90 g/h si ton estomac le supporte. Un gel ou une banane font environ 25 g.">Glucides par heure (g)<input id="p_glu" type="number" inputmode="numeric" min="10"></label>
+<label data-info="En transpirant, tu perds de l'eau mais aussi du sel, dont le sodium. Si tu bois beaucoup d'eau sans en reprendre, ton sang se dilue : crampes, nausées, et dans les cas graves, malaise. Compte en général 400 à 1 000 mg/h selon la température (voir le tableau Sudation), davantage s'il fait chaud ou si tu laisses des traces blanches sur tes vêtements. Le sel ne protège pas si tu bois trop : bois d'abord à la soif. Repères : une pastille d'électrolytes fait 300 à 750 mg selon la marque (voir l'emballage), une gélule de sel environ 200 mg, 1 g de sel de table 400 mg.">Sodium par pastille (mg)<input id="p_mgp" type="number" inputmode="numeric" min="50"></label>
+<label data-info="Combien de glucides contient une prise de ton produit : un gel, une barre, une compote. Regarde l'emballage, à la ligne « glucides » et non « dont sucres ». L'appli calcule tes glucides pour toute la sortie (par heure × durée, moins ceux de ta boisson énergétique), puis divise par ce chiffre pour savoir combien de portions emporter. Repère : un gel fait 20 à 40 g, une banane environ 25 g.">Glucides par portion (g)<input id="p_gp" type="number" inputmode="numeric" min="5"></label>
+<label data-info="Combien de portions tu peux transporter en même temps (poches, sacoche de cadre…). Tant que ta sortie en demande moins, tout part du départ. Au-delà, l'appli te dit où en racheter en route.">Portions que je peux emporter<input id="p_pmax" type="number" inputmode="numeric" min="1" max="200"></label>
+</div></div>
+<div class="rcard"><div class="rch" data-info="Elle réduit la sensation de fatigue et d'effort. Son effet arrive 30 à 60 min après la prise. Elle sert surtout la nuit ou en fin d'épreuve."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M16 10h2a2 2 0 0 1 0 4h-2M8 3v3M12 3v3"/></svg><b>Caféine</b></div><div class="form">
+<label>Produit caféiné<select id="p_caftype"></select></label>
+<label id="cafnombox">Nom du produit<input id="p_cafnom" type="text" placeholder="ex. gel de ta marque"></label>
+<label>Caféine par prise, voir l'emballage (mg)<input id="p_cafmg" type="number" inputmode="numeric" min="10" max="400"></label>
+<label>Consommation habituelle de caféine<select id="p_cafhab"><option value="non" data-c="Jamais">Je ne bois jamais de café ni de boisson caféinée</option><option value="oui" data-c="Régulière">J'en consomme régulièrement</option></select></label>
+</div></div>
+</form>
+<h2>Mes équipements</h2>
+<div class="rcard"><div class="rch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="16" r="4"/><circle cx="18" cy="16" r="4"/><path d="M6 16l4-8h6l2 8M10 8l2 8h-6M14 5h3"/></svg><b>Vélos</b></div>
+<div id="garage"></div>
+<div class="row" style="margin-top:8px"><button type="button" class="ghost" id="gadd">+ Ajouter un vélo</button></div>
+<h3 id="gtitre" class="rsub">Vélo choisi</h3>
+<form id="vf2" class="form" onsubmit="return false">
+<label>Type de vélo<select id="p_typev"><option value="route">Route</option><option value="gravel">Gravel</option><option value="vtt">VTT</option></select></label>
+<label>Largeur des pneus (mm)<input id="p_pneu" type="number" inputmode="numeric" min="20" max="80"></label>
+<label>Vélo + bagages (kg)<input id="p_pvel" type="number" inputmode="decimal" min="5" max="80"></label>
+<label>Largeur interne de jante, gravée dessus (mm)<input id="p_jint" type="number" inputmode="numeric" min="13" max="100"></label>
+<label>Taille de roue<select id="p_diam"><option value="622" data-c="700C">700C / 29 pouces</option><option value="584" data-c="650B">650B / 27,5 pouces</option><option value="559" data-c="26">26 pouces</option></select></label>
+<label class="segcol" data-info="Avec chambre à air : le montage classique. Pression un peu plus haute pour éviter les pincements.&#10;Tubeless, jante à crochets : sans chambre, un petit rebord de la jante retient le pneu.&#10;Tubeless, jante sans crochets (hookless) : pas de rebord, pression max limitée, souvent 5 bars. Respecte celle gravée sur la jante.">Montage<select id="p_jante"><option value="chambre">Avec chambre à air</option><option value="crochet">Tubeless, jante à crochets</option><option value="hookless">Tubeless, jante sans crochets (hookless)</option></select></label>
+</form></div>
+<div class="rcard" hidden><div class="rch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17v-5l4-1 2-4 4 3 7 3v4z"/><path d="M3 17h18"/></svg><b>Chaussures</b></div>
+<div id="shoes"></div>
+<div class="row" style="margin-top:8px"><button type="button" class="ghost" id="shadd">+ Ajouter des chaussures</button></div>
+</div>
+<h2>Mes contenants</h2>
+<div id="ctlist"></div>
+<h2>Mon rythme</h2>
+<form id="pf" onsubmit="return false">
+<div class="rcard"><div class="rch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18l6-8 4 4 8-9"/><path d="M15 5h6v6"/></svg><b>Temps</b></div><div class="form">
+<label data-info="Temps ajouté pour chaque 100 m de montée. 5 min, c'est la valeur moyenne.">Minutes en plus par 100 m de montée (min)<input id="p_mind" type="number" inputmode="numeric" min="0" max="30" step="1"></label>
+<label>Pause à un commerce (min)<input id="p_arrc" type="number" inputmode="numeric" min="0" step="5"></label>
+<label class="wide" id="vrefbox" data-info="Ta vitesse sur le plat sur une sortie de 5 h, sans compter les montées. L'appli en déduit les autres durées : environ 7 % de moins quand la durée triple. C'est une hypothèse. Les bilans de tes sorties (Ma sortie, Mes sorties) l'affinent peu à peu.">Vitesse sur le plat sur 5 h (km/h)<input id="vr5" type="text" inputmode="decimal"></label>
+<label class="wide gpxaff" id="vrgpx">Affiner avec un GPX<input id="calgpx" type="file" accept=".gpx,application/gpx+xml"><span class="hint" id="calinfo"></span></label>
+<div id="vrefs" class="wide"></div><p class="hint vrwarn wide" id="vrwarn" hidden>Une sortie longue est plus rapide qu'une plus courte : parcours, vent ou forme différents ? Le calcul garde une légère baisse avec la durée.</p>
+</div></div>
+<div class="rcard"><div class="rch" data-info="Indique combien d'heures chaque lumière tient dans le mode que tu utilises la nuit, par exemple 300 lumens, pas en pleine puissance. Le fabricant donne cette durée pour chaque mode, dans la notice ou sur son site. Par temps froid, compte un peu moins : les batteries tiennent moins longtemps.&#10;L'appli la compare à la durée de nuit de ta sortie, avec 20 % de marge, et te dit s'il faudra recharger en route.&#10;* Laisse vide si tu n'as pas cette lumière."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 1 4 10.5c-.8.8-1 1.5-1 2.5H9c0-1-.2-1.7-1-2.5A6 6 0 0 1 12 3z"/></svg><b>Lumières</b></div><div class="form">
+<label>Autonomie de la lumière avant (h)<input id="p_lum_av" type="number" inputmode="decimal" min="0" step="0.5"></label>
+<label>Autonomie de la lumière arrière (h)<input id="p_lum_ar" type="number" inputmode="decimal" min="0" step="0.5"></label>
+<label>Autonomie de la lampe frontale (h)<input id="p_lum_fr" type="number" inputmode="decimal" min="0" step="0.5"></label>
+</div></div>
+<div hidden>
+<label hidden>Carcasse du pneu<select id="p_carc"><option value="fine" data-c="Souple">Fine, souple</option><option value="standard">Standard</option><option value="renforcee">Renforcée</option></select></label>
+<label hidden>Baisse de vitesse toutes les 12 h (%)<input id="p_fat" type="number" inputmode="decimal" min="0" max="40" step="1"></label>
+<label hidden>Pause à un point d'eau (min)<input id="p_arre" type="number" inputmode="numeric" min="0" step="5"></label>
+<label hidden>Durée d'une micro-sieste (min)<input id="p_sieste" type="number" inputmode="numeric" min="0" step="5"></label>
+<label hidden>Pas de caféine avant (h de course)<input id="p_cafdebut" type="number" inputmode="decimal" min="0"></label>
+<label hidden>Écart minimum entre deux prises (h)<input id="p_cafint" type="number" inputmode="decimal" min="1"></label>
+<label hidden>Limite totale sur l'épreuve (mg)<input id="p_cafmax" type="number" inputmode="numeric" min="0"></label>
+<label hidden>Nom des pastilles<input id="p_nomp" type="text" placeholder="ex. PH 1500"></label>
+<label hidden>Pastilles par bidon<input id="p_pb" type="number" inputmode="decimal" min="0.5" step="0.5"></label>
+<label hidden>Commerces la nuit (21 h - 7 h)<select id="p_fermnuit"><option value="oui" data-c="Fermés">Considérés fermés</option><option value="non" data-c="Ouverts">Considérés ouverts</option></select></label>
+</div>
+</form>
+<button type="button" id="pdef" hidden></button>
+
+<h2>Sauvegarde</h2>
+<div class="panel">
+<p style="margin-top:0" id="savdern">Tes données ne sont que sur ce téléphone.</p>
+<p class="hint" id="persist"></p>
+<div class="row"><button type="button" id="dl">Envoyer une sauvegarde</button><button type="button" class="ghost" id="exp">Copier le texte</button></div>
+<label style="margin-top:14px">Restaurer depuis un fichier<input id="impf" type="file" accept=".json,.txt,application/json,text/plain"></label>
+<label style="margin-top:12px">Ou colle le texte d'une sauvegarde<textarea id="impt" placeholder="Colle ici le texte copié"></textarea></label>
+<div class="row" style="margin-top:8px"><button type="button" class="ghost" id="imptgo">Restaurer ce texte</button></div>
+<p class="hint" id="impmsg"></p>
+<div id="copies" class="copies"></div>
+</div>
+
+<h2>Repartir de zéro</h2>
+<div class="row"><button type="button" class="danger" id="wipe">Effacer toutes mes données</button></div>
+<div class="panel" id="wipeconf" hidden><p style="margin-top:0">Notes, entretien, checklist et profil seront effacés de ce téléphone. Impossible à annuler.</p><div class="row"><button type="button" class="danger" id="wipego">Oui, tout effacer</button><button type="button" class="ghost" id="wipeno">Garder mes données</button></div></div>
+<p class="hint" style="margin-top:28px">Vialtra · version <span id="ver"></span></p>
+</div></main>
+</section>
+
+<div id="coin"><a href="#reglages" id="coinprofil" class="rond" aria-label="Profil"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg></a><button type="button" id="theme" class="rond" data-theme-btn aria-label="Affichage"></button></div>
+<nav aria-label="Sections" id="nav"></nav>
+<div id="toast" hidden role="status"><span id="toastmsg"></span><button type="button" id="toastbtn">Annuler</button></div>
+
+<script src="app.js"></script>
+</body>
+</html>
