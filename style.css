@@ -462,9 +462,9 @@ label.fl .fll button.info{display:inline-grid;place-items:center;width:20px;heig
 label.fl .fll button.info::after{content:"";position:absolute;inset:-12px}
 label.fl .fll button.info[aria-expanded=true]{background:var(--lime);border-color:var(--lime);color:#0E1A1F}
 label.fl .infob{display:block;font-size:13px;color:var(--ink);line-height:1.35;margin:4px 0 2px;padding-right:96px}
-.rch b button.info{display:inline-grid;place-items:center;width:20px;height:20px;min-height:20px;padding:0;margin-left:8px;border-radius:50%;border:1px solid var(--muted);background:transparent;color:var(--muted);font:italic 700 12px/1 Georgia,serif;vertical-align:2px;position:relative}
-.rch b button.info::after{content:"";position:absolute;inset:-12px}
-.rch b button.info[aria-expanded=true]{background:var(--lime);border-color:var(--lime);color:#0E1A1F}
+.rch b button.info,.histsep button.info{display:inline-grid;place-items:center;width:20px;height:20px;min-height:20px;padding:0;margin-left:8px;border-radius:50%;border:1px solid var(--muted);background:transparent;color:var(--muted);font:italic 700 12px/1 Georgia,serif;vertical-align:2px;position:relative}
+.rch b button.info::after,.histsep button.info::after{content:"";position:absolute;inset:-12px}
+.rch b button.info[aria-expanded=true],.histsep button.info[aria-expanded=true]{background:var(--lime);border-color:var(--lime);color:#0E1A1F}
 .rch+.infob{display:block;font-size:13.5px;line-height:1.4;margin:-4px 0 12px;color:var(--ink)}
 .segcache,.segcache:disabled{opacity:0!important;position:absolute!important;pointer-events:none}
 #sudtab td.m{position:relative}#sudtab td.m::after{content:"✓";position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--lime);font-weight:700;pointer-events:none}:root[data-mode=jour] #sudtab td.m::after{color:var(--key)}
@@ -628,3 +628,5 @@ details[data-ssec=hist] #calinfo{display:block;margin-bottom:12px}
 .entl{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line,rgba(255,255,255,.1))}
 .entl span{display:flex;flex-direction:column}.entl small{opacity:.75}.entl.alerte small{color:var(--warn,#ff8a7a);opacity:1;font-weight:600}
 .dodoh{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0 10px}
+.histsep button.info{letter-spacing:0;text-transform:none}
+.histsep+.infob{font-size:13.5px;line-height:1.4;margin:8px 0 0;color:var(--ink)}
