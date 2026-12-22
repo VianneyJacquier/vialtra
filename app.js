@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '3.91';
+const VERSION = '3.92';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -1704,7 +1704,7 @@ $('pdef').addEventListener('click', () => { const avant = S().profil; Store.set(
 var SAUV_KEY = 'ultra-carnet:sauv', COPIES_KEY = 'ultra-carnet:copies', SAUV_JOURS = 7, SAUV_MODIFS = 20;
 function sauvMeta() { try { return JSON.parse(localStorage.getItem(SAUV_KEY) || '{}'); } catch (e) { return {}; } }
 function sauvSet(m) { try { localStorage.setItem(SAUV_KEY, JSON.stringify(m)); } catch (e) {} }
-function sauvFaite() { sauvSet({ last: new Date().toISOString(), n: 0 }); renderSauv(); }
+function sauvFaite() { sauvSet({ last: new Date().toISOString(), n: 0 }); renderSauv(); renderPtuiles(); }
 function sauvDue() {
   const m = sauvMeta(); if (!S().init || !(m.n > 0)) return false;
   const ref = Date.parse(m.last || m.depuis || '') || Date.now();
@@ -1724,7 +1724,7 @@ async function envoyerSauv() {
   // Android Chrome ne partage pas le .json : on envoie un .txt (le même contenu, restaurable)
   const f = typeof File === 'function' ? new File([txt], nomSauv('txt'), { type: 'text/plain' }) : null;
   if (f && navigator.canShare?.({ files: [f] })) {
-    try { await navigator.share({ files: [f], title: 'Sauvegarde Vialtra' }); sauvFaite(); toast('Sauvegarde envoyée.'); return; }
+    try { await navigator.share({ files: [f], title: 'Sauvegarde Vialtra' }); sauvFaite(); toast('Sauvegarde faite.'); return; }
     catch (e) { if (e.name === 'AbortError') return; }
   }
   const a = document.createElement('a');
@@ -1734,7 +1734,7 @@ async function envoyerSauv() {
 }
 function renderSauv() {
   const m = sauvMeta();
-  $('savdern').textContent = m.last ? `Dernière sauvegarde : ${jourFr(m.last)}` : 'Aucune sauvegarde envoyée : tes données ne sont que sur ce téléphone.';
+  $('savdern').textContent = m.last ? `Dernière sauvegarde : ${jourFr(m.last)}` : 'Aucune sauvegarde : tes données ne sont que sur ce téléphone.';
   $('savalerte').hidden = !sauvDue();
   const c = lireCopies();
   $('copies').innerHTML = c.length ? `<p class="hint">Copies automatiques sur ce téléphone :</p><div class="row">${c.map((x, i) => `<button type="button" class="ghost" data-copie="${i}">${i === 0 && x.j === today() ? "Aujourd\'hui" : jourFr(x.j)}</button>`).join('')}</div>` : '';
@@ -1748,7 +1748,7 @@ $('copies').addEventListener('click', e => {
 });
 copieDuJour(); renderSauv();
 $('exp').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText((garderVelo(), Store.exporter())); sauvFaite(); toast('Données copiées.'); } catch (e) { toast('Copie impossible ici : utilise le téléchargement.'); }
+  try { await navigator.clipboard.writeText((garderVelo(), Store.exporter())); sauvFaite(); toast('Données copiées.'); } catch (e) { toast('Copie impossible ici : utilise « Sauvegarder ».'); }
 });
 $('impf').addEventListener('change', async e => {
   const f = e.target.files?.[0]; if (!f) return;
@@ -2091,12 +2091,12 @@ function resumeSec(k) {
     case 'cont': return S().profil?.ctVerif ? ['À vérifier : 2 bidons de 750 ml', true] : [`${fr(Moteur.capacite(contenants()), 1)} L au total`, false];
     case 'temps': { const b = (veloCourant()?.refs || []).find(estBase); return [`${b ? fr(b.v) + ' km/h sur 5 h · ' : ''}${fr(p.mind, 0)} min / 100 m de montée`, false]; }
     case 'lum': { const L = [['lum_av', 'avant'], ['lum_ar', 'arrière'], ['lum_fr', 'frontale']].filter(([x]) => +p[x] > 0); return [L.length ? L.map(([x, n]) => `${n} ${fr(p[x])} h`).join(' · ') : '', !L.length]; }
-    case 'save': { const m = sauvMeta(); return [m.last ? `Envoyée le ${jourFr(m.last)}` : 'Jamais envoyée', sauvDue()]; }
+    case 'save': { const m = sauvMeta(); return [m.last ? `Faite le ${jourFr(m.last)}` : 'Jamais faite', sauvDue()]; }
   }
   return ['', false];
 }
 function renderPtuiles() {
-  (PSEC || []).forEach(p => { if (!p.d) return; if (p.k === 'caf') p.d.hidden = !$('cafon').checked; /* 3.88 : caféine seulement si demandée dans Ma sortie */ const [r, vide] = resumeSec(p.k); p.d.classList.toggle('vide', vide); p.d.querySelector('summary span').textContent = vide ? (p.k === 'cont' ? 'À vérifier' : p.k === 'ent' ? r : p.k === 'save' ? 'À envoyer' : 'À remplir') : r; });
+  (PSEC || []).forEach(p => { if (!p.d) return; if (p.k === 'caf') p.d.hidden = !$('cafon').checked; /* 3.88 : caféine seulement si demandée dans Ma sortie */ const [r, vide] = resumeSec(p.k); p.d.classList.toggle('vide', vide); p.d.querySelector('summary span').textContent = vide ? (p.k === 'cont' ? 'À vérifier' : p.k === 'ent' ? r : p.k === 'save' ? 'À faire' : 'À remplir') : r; });
 }
 // Molette sur un champ numérique : on sort du champ plutôt que de changer la valeur par erreur
 addEventListener('wheel', e => { const a = document.activeElement; if (a?.type === 'number' && e.target === a) a.blur(); }, { passive: true });
