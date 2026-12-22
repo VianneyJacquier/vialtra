@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '3.89';
+const VERSION = '3.90';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -1206,26 +1206,42 @@ function lireOsm(data, pts) {
 const OSM_SERVEURS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 async function osmRequete(q) {
   let reseau = true;
-  for (const url of OSM_SERVEURS) {
+  for (const url of [...OSM_SERVEURS]) {
     try {
-      const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-      reseau = false; if (r.ok) return await r.json();
-    } catch (e) { if (e instanceof SyntaxError) reseau = false; }
+      const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(30000) });
+      reseau = false;
+      if (r.ok) {
+        const d = await r.json();
+        // le serveur qui a répondu passe en premier pour les morceaux suivants
+        OSM_SERVEURS.splice(OSM_SERVEURS.indexOf(url), 1); OSM_SERVEURS.unshift(url);
+        return d;
+      }
+    } catch (e) { if (e instanceof SyntaxError || e.name === 'TimeoutError') reseau = false; }
   }
   const e = new Error('osm'); e.reseau = reseau; throw e;
+}
+// Un morceau de trace. Serveurs publics souvent occupés : si ça échoue, on attend un peu et on demande deux moitiés, puis on réessaie.
+async function osmMorceau(pts, essai = 1) {
+  try { return (await osmRequete(requeteOsm(pts))).elements || []; }
+  catch (e) {
+    if (e.reseau || essai === 4) throw e;
+    await new Promise(ok => setTimeout(ok, 3000 * essai));
+    if (pts.length <= 26) return osmMorceau(pts, essai + 1);
+    const m = pts.length >> 1;
+    return [...await osmMorceau(pts.slice(0, m + 1), essai + 1), ...await osmMorceau(pts.slice(m), essai + 1)];
+  }
 }
 let osmEnCours = false;
 async function chercherOsm() {
   const g = sortie.gpx; if (!g?.pts?.length || osmEnCours) return;
   osmEnCours = true; $('osmetat').textContent = 'Recherche des points d\'eau, cimetières, commerces et endroits où dormir près de la trace…';
   try {
-    // 3.51 : trace découpée en morceaux (~200 points, donc ~200 km) et 3 serveurs essayés l'un après l'autre
-    const M = 200, morceaux = [], vus = new Set(), els = [];
+    // trace découpée en morceaux de ~100 km, eux-mêmes coupés en deux si les serveurs peinent
+    const M = 100, morceaux = [], vus = new Set(), els = [];
     for (let i = 0; i < g.pts.length - 1 || i === 0; i += M) morceaux.push(g.pts.slice(i, i + M + 1));
     for (let k = 0; k < morceaux.length; k++) {
       if (morceaux.length > 1) $('osmetat').textContent = `Recherche près de la trace… (${k + 1} / ${morceaux.length})`;
-      const d = await osmRequete(requeteOsm(morceaux[k]));
-      (d.elements || []).forEach(el => { const id = el.type + el.id; if (!vus.has(id)) { vus.add(id); els.push(el); } });
+      (await osmMorceau(morceaux[k])).forEach(el => { const id = el.type + el.id; if (!vus.has(id)) { vus.add(id); els.push(el); } });
     }
     sortie.osm = { date: today(), points: lireOsm({ elements: els }, g.pts) }; memoSortie();
     $('osmetat').textContent = '';
