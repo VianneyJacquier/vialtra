@@ -83,13 +83,16 @@
 <div class="rcard" style="margin-top:12px"><div class="rch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19c3 0 3-6 7-6s3 4 7 4"/><circle cx="4" cy="19" r="1.5"/><circle cx="19" cy="7" r="2"/><path d="M19 9v4"/></svg><b>Trace GPX</b></div><div class="form">
 <label class="wide filebox"><input id="gpx" type="file" accept=".gpx,application/gpx+xml"><span class="hint" id="gpxinfo">Remplit la distance et le dénivelé, puis cherche l'eau et les commerces près de la trace.</span></label>
 </div></div>
-<div id="osmbox" class="osmbox" hidden><p class="lbl" id="osmtitre"></p><p class="hint" id="osmetat"></p><div id="osmliste"></div><p class="hint">Où dormir et où manger assis : dans <a href="#calcul">Ravito</a>.</p><div class="row"><button type="button" class="ghost small" id="osmgo">Chercher</button><button type="button" class="ghost small" id="osmoubli">Retirer la trace</button></div></div>
+<div id="osmbox" class="osmbox" hidden><p class="lbl" id="osmtitre"></p><p class="hint osmetat"></p><p class="hint" id="osmlien" hidden>Tes arrêts sont proposés dans <a href="#calcul">Ravito</a>.</p><div class="row"><button type="button" class="ghost small osmgo">Chercher</button><button type="button" class="ghost small" id="osmoubli">Retirer la trace</button></div></div>
 <div class="rcard"><div class="rch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19c3 0 3-6 7-6s3 4 7 4"/><circle cx="4" cy="19" r="1.5"/><circle cx="19" cy="7" r="2"/><path d="M19 9v4"/></svg><b>Parcours</b></div><div class="form">
 <label class="wide" id="svelobox" hidden>Vélo pour cette sortie<select id="svelo" class="choixvelo"></select></label>
 <label>Distance (km)<input id="km" type="number" inputmode="decimal" min="1" value="200"></label>
 <label>Terrain<select id="s_terrain"><option value="route">Vélo de route</option><option value="gravel">Gravel roulant</option><option value="cassant">Gravel cassant, montagne</option><option value="vtt">VTT</option><option value="bikepacking">Bikepacking (vélo chargé)</option></select></label>
 <label>Dénivelé positif (m)<input id="dplus" type="number" inputmode="numeric" min="0" step="100" placeholder="ex. 4000"></label>
 <label id="vbox" data-info="Plus une sortie est longue, plus on roule lentement. L'appli calcule cette vitesse selon la durée prévue, à partir de ta vitesse sur 5 h (Profil, Temps) et des bilans de tes sorties. Si tu la modifies, ta valeur est gardée.">Vitesse sur le plat (km/h)<input id="v" type="number" inputmode="decimal" min="5" value="19"><span class="hint" id="vinfo"></span></label>
+<label class="wide" data-info="Les pauses de quelques minutes que tu ne prévois pas : enlever une veste, attraper une barre, répondre au téléphone. 5 min par heure, c'est une valeur courante. Elles comptent dans le temps total et l'heure d'arrivée.">Petits arrêts (min par heure)<input id="parr" type="number" inputmode="numeric" min="0" max="30" value="5"></label>
+<label hidden>Arrêts<input id="rav" type="text"></label>
+<label hidden>Siestes<input id="cafsieste" type="text"></label>
 <label id="allurebox" hidden>Allure sur le plat (min/km)<input id="allure" type="text" inputmode="decimal" placeholder="6:00"></label>
 </div></div>
 <div class="rcard"><div class="rch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg><b>Date et météo</b></div><div class="form">
@@ -104,17 +107,6 @@
 <label class="check" style="color:var(--ink)"><input id="cafon" type="checkbox"> Caféine prévue</label>
 <div class="wide"><span class="lbl">Je prends</span><div id="pris" class="chips"></div></div>
 </div></div>
-<details class="plus rcard"><summary>Pauses et micro-siestes</summary>
-<div class="form">
-<label hidden>Pauses<input id="rav" type="text"></label>
-<label hidden>Siestes<input id="cafsieste" type="text"></label>
-<label class="wide" data-info="Les pauses de quelques minutes que tu ne prévois pas : enlever une veste, attraper une barre, répondre au téléphone. 5 min par heure, c'est une valeur courante. Elles comptent dans le temps total et l'heure d'arrivée.">Petits arrêts (min par heure)<input id="parr" type="number" inputmode="numeric" min="0" max="30" value="5"></label>
-<div class="wide pzadd"><span class="lbl">Arrêts prévus</span><button type="button" class="info" id="pzi" aria-label="Explication" aria-expanded="false">i</button></div>
-<p class="wide infob" id="pzib" hidden>Les vrais arrêts, au km où ils tombent.&#10;Magasin : tu achètes à boire et à manger. Point d'eau : tu remplis tes gourdes. Sieste : tu dors un peu ; l'appli ne prévoit pas de caféine dans les 2 h avant.&#10;Laisse la durée vide pour garder la durée habituelle.&#10;Ils comptent dans l'eau et la nourriture à emporter, et dans l'heure d'arrivée.</p>
-<div class="wide" id="pzl"></div>
-<div class="wide"><button type="button" class="ghost small" id="pzadd">+ Ajouter un arrêt</button></div>
-</div>
-</details>
 <button type="button" id="svalide" class="valide">Valider ma sortie</button>
 </form>
 </details>
@@ -133,8 +125,12 @@
 </div></header>
 <main><div class="wrap">
 <div class="warn" id="w" hidden></div>
+<p class="hint" id="arsans">Importe ta trace GPX dans <a href="#sortie">Ma sortie</a> : l'appli te proposera tes arrêts.</p>
+<div class="osmrav"><p class="hint osmetat"></p><button type="button" class="ghost small osmgo sirate">Relancer</button></div>
 <div id="rplan"></div>
-<p class="hint" id="arsans">Importe ta trace GPX dans <a href="#sortie">Ma sortie</a> pour trouver où dormir et où manger près de la route.</p>
+<div id="ajbox"><button type="button" class="ghost small" id="ajout">+ Ajouter un arrêt</button>
+<form id="ajform" hidden><div class="pzrow aj"><label class="pzkm"><input id="ajkm" type="number" inputmode="decimal" min="0" step="any" aria-label="Km"><span>km</span></label><label class="pzmin"><input id="ajmin" type="number" inputmode="numeric" min="0" aria-label="Durée en minutes"><span>min</span></label><div class="segc" id="ajtype"></div></div><div class="row"><button type="submit" class="small" id="ajok">Ajouter</button><button type="button" class="ghost small" id="ajnon">Annuler</button></div></form></div>
+<p class="hint" id="arverif" hidden>Lieux et horaires viennent d'OpenStreetMap : vérifie-les avant de partir.</p>
 <details class="vignette xvig" data-xsec="dodo" hidden><summary><b>Où dormir</b><span></span></summary><div id="osmdodo"></div></details>
 <details class="vignette xvig" data-xsec="resto" hidden><summary><b>Où manger assis</b><span></span></summary><div id="osmresto"></div></details>
 <details class="vignette xvig" data-xsec="gps" id="gpxexp" hidden><summary><b>Envoyer sur mon GPS</b><span></span></summary><div class="gpxexp"><p id="gpxexpres" class="hint"></p><button type="button" id="gpxexpgo">Exporter la trace (.gpx)</button><p id="gpxexpinfo" class="hint"></p><p class="hint">Ensuite : Garmin Connect ou Wahoo ou Coros → importer un parcours, puis synchronise ton compteur.</p></div></details>
