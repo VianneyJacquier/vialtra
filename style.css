@@ -678,3 +678,6 @@ a.tel{display:inline-block;padding:6px 0;font-weight:600;font-size:15px}
 /* 4.14 : repas toutes les 3 h, dormir à partir de minuit */
 .cpt.c-repas{fill:#ef5da8}.cleg .c-repas{background:#ef5da8}
 .autres{margin-top:10px}.autres>summary{cursor:pointer;padding:10px 0;color:var(--muted);font-size:15px}
+/* 4.16 : fiche de route en images */
+#ficheimgs{display:grid;gap:12px;margin:12px 0 4px}#ficheimgs img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:8px}
+#fichebox.vide{border-color:var(--coral)}#fichebox.vide>summary span{color:var(--coral);font-weight:600}
