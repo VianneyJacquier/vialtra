@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '4.12';
+const VERSION = '4.13';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -1161,7 +1161,8 @@ function planCafeine(h) {
   return prises.length ? { pieces: prises.length, nom, mg } : null;
 }
 
-$('gpx').addEventListener('change', async e => { const f = e.target.files?.[0]; if (f) await importerGpx(f); });
+$('gpx').addEventListener('change', async e => { const f = e.target.files?.[0]; if (f) await importerGpx(f); e.target.value = ''; }); // vidé : le même fichier peut être rechoisi
+$('gpxnouv').addEventListener('click', () => $('gpx').click());
 /* ---------- Trace d'origine gardée telle quelle (IndexedDB : trop grosse pour localStorage), pour l'export GPS ---------- */
 const IDB = {
   ouvrir() { return this.p ||= new Promise((ok, ko) => { const r = indexedDB.open('vialtra', 1); r.onupgradeneeded = () => r.result.createObjectStore('f'); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); }); },
@@ -1199,9 +1200,24 @@ function renderExport() {
   $('gpxexpres').textContent = P.length ? `${P.length} point${P.length > 1 ? 's' : ''} ajouté${P.length > 1 ? 's' : ''} à ta trace : ${[['eau', "pt d'eau"], ['cim', 'cimetière'], ['commerce', 'commerce'], ['resto', 'resto'], ['dodo', 'dodo'], ['sieste', 'sieste'], ['manuel', 'arrêt saisi']].filter(([k]) => n(k)).map(([k, t]) => `${n(k)} ${t}`).join(', ')}.` : 'Aucun arrêt prévu : seule ta trace sera exportée.';
 }
 document.addEventListener('click', e => { if (e.target.id === 'gpxexpgo') exporterGpx(); });
+/* 4.13 (Vianney) : une trace déjà là se remplace par « Nouvelle trace », annulable. Si la sortie en cours est finie, c'est la suivante :
+   date, arrêts et checklist repartent de zéro, comme avec « Nouvelle sortie ». */
+function photoSortie() {
+  const a = [localStorage.getItem(SORTIE_KEY), localStorage.getItem(CALC_KEY), JSON.stringify(S().coches)], trace = IDB.get('gpx').catch(() => null);
+  const undo = async () => {
+    try { const t = await trace; if (t) await IDB.set('gpx', t); } catch (e) {}
+    try { localStorage.setItem(SORTIE_KEY, a[0]); if (a[1]) localStorage.setItem(CALC_KEY, a[1]); } catch (e) {}
+    Store.set('coches', JSON.parse(a[2] || '{}')); location.reload();
+  };
+  undo.pret = trace; return undo;
+}
+const sortieFinie = () => { const c = sortie.remplie && chrono(); return !!c && finPrevue({ date: $('sdate').value || today(), dep: $('cafdep').value, prev: { hTot: c.total } }) < Date.now(); };
 async function importerGpx(f) {
+  const undo = photoSortie(), avait = !!sortie.gpx, valide = sortie.valide;
   try {
-    const texte = await f.text(), r = Moteur.lireGpx(texte);
+    const texte = await f.text(), r = Moteur.lireGpx(texte), finie = sortieFinie();
+    await undo.pret; // l'ancienne trace est lue avant d'être écrasée
+    if (finie) viderSortie();
     IDB.set('gpx', texte).catch(() => {});
     $('km').value = Math.round(r.totalKm);
     noms = {}; r.ravitos.forEach(w => noms[Math.round(w.km)] = w.nom);
@@ -1210,10 +1226,11 @@ async function importerGpx(f) {
       ecrireRavitos([...r.ravitos.map(w => ({ km: Math.round(w.km), eau: EAU_SEULE.test(w.nom) })), ...main].sort((a, b) => a.km - b.km)); if (sortie.gpx) ecrireSiestes([]); chgCle = null; }
     const n = r.ravitos.length;
     sortie.gpx = { nom: f.name, km: r.totalKm, dplus: r.avecAlt ? r.dplus : null, pts: r.pts }; if (r.avecAlt) $('dplus').value = r.dplus; sortie.osm = null; sortie.remplie = true; memoSortie();
-    $('gpxinfo').textContent = `${f.name} : ${fr(r.totalKm, 0)} km${r.avecAlt ? `, ${fr(r.dplus, 0)} m de D+` : ''}${n ? `, ${n} point${n > 1 ? 's' : ''} de passage repris` : ''}.`;
+    const pts = n ? ` ${n} point${n > 1 ? 's' : ''} de passage repris.` : '';
+    if (finie) toast(`Nouvelle sortie : vérifie la date.${pts}`, undo); else if (avait) toast(`Trace remplacée.${pts}`, undo); else if (n) toast(pts.trim());
     majPlan(); chercherOsm();
     return;
-  } catch (err) { $('gpxinfo').textContent = 'Fichier illisible : ' + err.message; }
+  } catch (err) { sortie.valide = valide; memoSortie(); majValide(); toast('Fichier illisible : ' + err.message); }
   calc(); memoCalc(); renderChecklist();
 }
 
@@ -1501,7 +1518,7 @@ function dodosNuit(n) {
 }
 function renderOsm() {
   const g = sortie.gpx, box = $('osmbox'); renderEtatOsm();
-  box.hidden = !g; if (!g) return;
+  box.hidden = !g; $('gpxcarte').hidden = !!g; if (!g) return;
   const P = sortie.osm?.points;
   $('osmtitre').textContent = `Trace ${g.nom} · ${fr(g.km, 0)} km${g.dplus ? ` · ${fr(g.dplus, 0)} m D+` : ' · sans altitude'}`;
   $('osmlien').hidden = !P?.length;
@@ -1687,7 +1704,7 @@ $('ajform').addEventListener('submit', e => {
   if (t === 's') ecrireSiestes([...lireSiestes(), { km, min }]); else L.push({ km, eau: t === 'e', min });
   ecrireRavitos(L.sort((a, b) => a.km - b.km)); fermerAjout(); majArrets(); toast(man != null ? 'Arrêt modifié.' : 'Arrêt ajouté.', undo);
 });
-$('osmoubli').addEventListener('click', () => { sortie.gpx = null; sortie.osm = null; memoSortie(); $('gpx').value = ''; $('gpxinfo').textContent = 'Trace retirée.'; osmMsg = ''; majPlan(); });
+$('osmoubli').addEventListener('click', () => { const undo = photoSortie(); sortie.gpx = null; sortie.osm = null; memoSortie(); osmMsg = ''; majPlan(); toast('Trace retirée.', undo); });
 renderOsm();
 /* Ma sortie : ouverte tant qu'elle est vide, repliée en une ligne une fois remplie */
 if (!sortieOnglet()) ouvrirBloc(sortie.remplie ? null : 'sortie');
@@ -2298,17 +2315,15 @@ function majValide() {
   const b = $('svalide'); b.disabled = !!sortie.valide; b.classList.toggle('ok', !!sortie.valide);
   b.textContent = sortie.valide ? '✓ Sortie validée' : sortie.remplie ? 'Valider les changements' : 'Valider ma sortie';
 }
+function viderSortie() {
+  sortie = { terrain: sortie.terrain, remplie: false, valide: false, sans: sortie.sans, lieu: sortie.lieu }; memoSortie();
+  $('km').value = ''; $('dplus').value = ''; $('rav').value = ''; $('cafsieste').value = ''; $('parr').value = 5; $('sdate').value = today(); $('cafdep').value = '08:00'; $('temp').value = 15; $('cafon').checked = false;
+  memoCalc(); Store.set('coches', {}); chgCle = null; osmMsg = ''; majValide();
+}
 { const n = document.createElement('button'); n.type = 'button'; n.id = 'snouv'; n.className = 'ghost small snouv'; n.textContent = 'Nouvelle sortie'; $('svalide').after(n);
   const modif = e => { if (e.target.closest?.('#snouv, #svalide') || !sortie.valide) return; sortie.valide = false; memoSortie(); majValide(); };
   $('sf').addEventListener('input', modif); $('sf').addEventListener('change', modif); $('sf').addEventListener('click', e => { if (e.target.closest('.segc button, #osmoubli')) modif(e); });
-  n.addEventListener('click', () => {
-    const avant = [localStorage.getItem(SORTIE_KEY), localStorage.getItem(CALC_KEY), JSON.stringify(S().coches)];
-    sortie = { terrain: sortie.terrain, remplie: false, valide: false, sans: sortie.sans, lieu: sortie.lieu }; memoSortie();
-    $('gpx').value = ''; $('gpxinfo').textContent = "Remplit la distance et le dénivelé, puis cherche l'eau et les commerces près de la trace.";
-    $('km').value = ''; $('dplus').value = ''; $('rav').value = ''; $('cafsieste').value = ''; $('parr').value = 5; $('sdate').value = today(); $('cafdep').value = '08:00'; $('temp').value = 15; $('cafon').checked = false;
-    memoCalc(); Store.set('coches', {}); chgCle = null; osmMsg = ''; majPlan(); majValide(); SSEC.forEach((s, i) => s.c.open = i === 0); scrollTo(0, 0);
-    toast('Sortie remise à zéro.', () => { try { localStorage.setItem(SORTIE_KEY, avant[0]); if (avant[1]) localStorage.setItem(CALC_KEY, avant[1]); } catch (e) {} Store.set('coches', JSON.parse(avant[2])); location.reload(); });
-  });
+  n.addEventListener('click', () => { const undo = photoSortie(); viderSortie(); majPlan(); SSEC.forEach((s, i) => s.c.open = i === 0); scrollTo(0, 0); toast('Sortie remise à zéro.', undo); });
   majValide();
 }
 /* 3.53 : Ma sortie présentée comme la Checklist : vignettes repliables sur la même page, une seule ouverte.
