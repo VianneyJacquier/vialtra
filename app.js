@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '4.7';
+const VERSION = '4.8';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -640,7 +640,7 @@ function renderAccueil() {
 function renderArrets() {
   renderExport(); renderOsm();
   const P = sortie.osm?.points, nb = t => (P || []).filter(o => o.type === t).length, pris = t => (P || []).filter(o => o.type === t && o.ok).length;
-  $('arsans').hidden = !!sortie.gpx?.pts || !chrono(); $('ajbox').hidden = !chrono();
+  $('arsans').hidden = !!sortie.gpx?.pts || !chrono() || manquesPlan().length > 0; // l'alerte le dit déjà $('ajbox').hidden = !chrono();
   $('arverif').hidden = !nb('eau') && !nb('commerce') && !nb('cim');
   // les nuits dehors ont leur carte dans le plan : la liste complète ne sert que sans nuit
   [['dodo', nb('dodo') && !nuitsDehors().length], ['resto', nb('resto')]].forEach(([k, oui]) => { const d = document.querySelector(`details[data-xsec="${k}"]`); d.hidden = !oui;
@@ -835,7 +835,7 @@ function planRavitos(km, ravs, p, cap, C, prof, pris = []) {
   const avantNuit = (s, k) => { let q = k; while (q > s.km + 1 && ouvertPassage({}, tempsA(q)) === false) q--; return q > s.km + 1 ? q : k; }; // un magasin ouvert, donc avant la nuit
   const alertes = [];
   stops.slice(0, -1).forEach((s, i) => {
-    if (s.eauDispo) { const j = suivant(i, 'eauDispo'), L = prof.eau(stops[j].r) - prof.eau(s.r), duree = prof.quand(prof.eau(s.r) + cap) - s.r; s.eau = { L: Math.min(L, cap), jusqua: stops[j], trop: L - cap }; if (L > cap + 0.05) (s.manque ||= []).push({ eau: true, ici: avantSec(s, duree, prof.quand(prof.eau(stops[j].r) - cap)), a: stops[j].km, txt: `À sec d'eau ${aSec(s, duree)} : ${avant(j, "point d'eau")}.` }), alertes.push(`Entre ${s.nom} et ${stops[j].nom} (${fr(stops[j].km - s.km, 0)} km) : ${fr(L)} L à boire pour ${fr(cap)} L de capacité. Repère un point d'eau.`); }
+    if (s.eauDispo) { const j = suivant(i, 'eauDispo'), L = prof.eau(stops[j].r) - prof.eau(s.r), duree = prof.quand(prof.eau(s.r) + cap) - s.r; s.eau = { L: Math.min(L, cap), jusqua: stops[j], trop: L - cap }; if (L > cap + 0.05) (s.manque ||= []).push({ eau: true, sec: chP.kDeR(s.r + duree), ici: avantSec(s, duree, prof.quand(prof.eau(stops[j].r) - cap)), a: stops[j].km, txt: `À sec d'eau ${aSec(s, duree)} : ${avant(j, "point d'eau")}.` }), alertes.push(`Entre ${s.nom} et ${stops[j].nom} (${fr(stops[j].km - s.km, 0)} km) : ${fr(L)} L à boire pour ${fr(cap)} L de capacité. Repère un point d'eau.`); }
   });
   // 3.68 : tout part du départ tant que ça tient dans « Portions que je peux emporter » ;
   // sinon on n'achète en route que quand le stock ne suffit plus jusqu'au prochain commerce ouvert, et on refait le plein.
@@ -847,7 +847,7 @@ function planRavitos(km, ravs, p, cap, C, prof, pris = []) {
     const j = suivant(i, 'ouvert'), stock = Math.max(0, B - rate * s.r), besoin = rate * (stops[j].r - s.r);
     if (i === 0 || stock + 1e-9 < besoin) {
       const n = Math.max(0, Math.min(pmax, reste(s)) - Math.floor(stock));
-      if (besoin > pmax + 1) (s.manque ||= []).push({ ici: avantNuit(s, avantSec(s, pmax / rate, stops[j].r - pmax / rate)), a: stops[j].km, txt: `Plus rien à manger ${aSec(s, pmax / rate)} : ${avant(j, 'commerce')}.` }), alertes.push(`Entre ${s.nom} et ${stops[j].nom} (${fr(stops[j].km - s.km, 0)} km) : il faudrait ${Math.ceil(besoin)} portions, plus que les ${pmax} que tu peux emporter. Prévois un commerce de plus ou augmente ce réglage dans le Profil.`);
+      if (besoin > pmax + 1) (s.manque ||= []).push({ sec: chP.kDeR(s.r + pmax / rate), ici: avantNuit(s, avantSec(s, pmax / rate, stops[j].r - pmax / rate)), a: stops[j].km, txt: `Plus rien à manger ${aSec(s, pmax / rate)} : ${avant(j, 'commerce')}.` }), alertes.push(`Entre ${s.nom} et ${stops[j].nom} (${fr(stops[j].km - s.km, 0)} km) : il faudrait ${Math.ceil(besoin)} portions, plus que les ${pmax} que tu peux emporter. Prévois un commerce de plus ou augmente ce réglage dans le Profil.`);
       if (n > 0 || i === 0) { B += n; s.manger = { n, jusqua: stops[j], km: stops[j].km - s.km }; maxCarry = Math.max(maxCarry, Math.floor(stock) + n); }
     }
   });
@@ -1057,29 +1057,29 @@ function renderPlan(pr, b, prof, C, p, pris, sale, gH) {
     if (achat) L.push(`Achète ${por(achat)}${dont(s.manger)}.`);
     if (s.tient) L.push(s.tient);
     if (s.resto && !L.length) L.push(`Repas assis${s.nom ? ' : ' + esc(s.nom) : ''}.`);
+    if (o) L.push(...infosLieu(o));
     const type = o && o.type === 'commerce' ? o.quoi : s.resto ? 'Resto' : s.cim ? 'Cimetière' : s.type === 'eau' ? "Point d'eau" : s.ferme ? 'Commerce fermé' : 'Magasin';
     etapes.push({ titre: `Km ${fr(s.km, 0)} · ${esc(type)}`, meta: heureA(s.t) + (infos ? ' · ' + infos : ''), s, o, resume: [s.remplir ? `Remplir ${fr(s.litres)} L` : '', achat ? `${achat} portions` : ''].filter(Boolean).join(' + ') || (s.resto ? 'Repas' : 'Pause'), lignes: L, t: s.t });
   });
   { const pf = { ...PROFIL_DEFAUT, ...S().profil }, c = chrono();
     siestesPlacees().forEach(s => { const m = s.min ?? (+pf.sieste || 0), o = (sortie.osm?.points || []).find(x => x.type === 'dodo' && x.ok && Math.abs(x.km - s.km) < 3);
-      etapes.push({ titre: `Km ${fr(s.km, 0)} · ${m >= 60 ? 'Dormir' : 'Sieste'}`, meta: heureA(s.h) + (o ? ' · ' + esc(o.nom) : ''), resume: m >= 60 ? hm(m / 60) : `${fr(m, 0)} min`, lignes: [], sommeil: s.i, tel: o?.tel, web: o?.web, t: s.h + 0.01 }); });
+      etapes.push({ titre: `Km ${fr(s.km, 0)} · ${m >= 60 ? 'Dormir' : 'Sieste'}`, meta: heureA(s.h) + (o ? ' · ' + esc(o.nom) : ''), resume: m >= 60 ? hm(m / 60) : `${fr(m, 0)} min`, lignes: [], sommeil: s.i, lieu: o, t: s.h + 0.01 }); });
     // une carte par nuit dehors où rien n'est prévu pour dormir
     if (sortie.osm?.points?.length && c) nuitsDehors().forEach((n, i) => { if (siestesPlacees().some(s => s.h > n.de - 3 && s.h < n.a + 1)) return;
       const L = dodosNuit(n), d = new Date(debutSortie().getTime() + n.de * 3600e3); etapes.push({ nuit: L, titre: `Où dormir ${d.toLocaleDateString('fr-FR', { weekday: 'long' })} ?`, meta: `Nuit à partir de ${heureA(n.de)}, vers le km ${fr(c.kA(n.de), 0)}`, resume: L.length ? `${L.length} lieu${L.length > 1 ? 'x' : ''}` : 'Rien trouvé', lignes: [], t: n.de + 0.02 }); });
     const mil = etapes.splice(1).sort((x, y) => x.t - y.t); etapes.push(...mil); }
   const fin = pr.stops.at(-1);
   etapes.push({ titre: `Arrivée · km ${fr(fin.km, 0)}`, meta: heureA(fin.t), resume: '', lignes: [] });
-  const alerte = s => (s?.manque || []).map(m => { const z = (sortie.osm?.sans || []).some(([a, b]) => a < m.a - 0.01 && b > s.km + 0.01);
-    return `<div class="warn rmanque">${esc(m.txt)}${z ? `<button type="button" class="ghost small" data-leve="${s.km}|${m.a}">Proposer un arrêt</button>` : `<button type="button" class="ghost small" data-ajkm="${m.ici}" data-ajty="${m.eau ? 'e' : 'c'}">Ajouter un arrêt</button>`}</div>`; }).join('');
+  const alerte = s => (s?.manque || []).map(m => `<div class="warn rmanque"><b>${esc(m.txt)}</b>${choixManque(s, m)}</div>`).join('');
   const boutons = e => { const { s, o } = e; if (!s) return '';
     if (s.man != null) return '<div class="ract"><button type="button" class="ghost small" data-act="modifier">Modifier</button><button type="button" class="ghost small" data-act="retirer">Retirer</button></div>';
     if (!o) return '';
     const V = chgCle === s.cle ? voisins(s) : null;
     return `<div class="ract">${s.cand ? '<button type="button" class="small" data-act="garder">Garder</button>' : ''}${s.resto ? '' : `<button type="button" class="ghost small" data-act="changer" aria-expanded="${!!V}">Changer</button>`}<button type="button" class="ghost small" data-act="retirer">Retirer</button></div>` +
-      (V ? `<div class="rvois">${V.map(v => `<button type="button" data-prendre="${esc(cleO(v))}"><b>km ${fr(v.km, 0)}</b> · ${esc(v.nom)}<small>${[horloge(v.km), etatLieu(v), distTxt(v.ecart)].filter(Boolean).join(' · ')}</small></button>`).join('') || '<p class="empty">Aucun autre lieu à moins de 25 km.</p>'}</div>` : ''); };
+      (V ? `<div class="rvois">${V.map(v => ligneLieu(v, 'data-prendre')).join('') || '<p class="empty">Aucun autre lieu à moins de 25 km.</p>'}</div>` : ''); };
   el.innerHTML = etapes.map((e, i) => {
     if (e.nuit) return `<details class="vignette rvig nuit" data-n="nuit${i}"${nuitOuverte === 'nuit' + i ? ' open' : ''}><summary><b>${e.titre}<small>${e.meta}</small></b><span>${e.resume}</span></summary>${e.nuit.length ? choixDodo() + e.nuit.map(ligneDodo).join('') : '<p class="empty">Rien trouvé près de ta position cette nuit-là.</p>'}</details>`;
-    if (e.sommeil != null) return `<details class="vignette rvig" open><summary><b>${e.titre}<small>${e.meta}</small></b><span>${e.resume}</span></summary>${e.tel || e.web ? `<p>${[e.tel ? `<a href="tel:${esc(e.tel.replace(/\s/g, ''))}">${esc(e.tel)}</a>` : '', e.web ? `<a href="${esc(/^https?:/.test(e.web) ? e.web : 'https://' + e.web)}" target="_blank" rel="noopener">site</a>` : ''].filter(Boolean).join(' · ')}</p>` : ''}<div class="ract"><button type="button" class="ghost small" data-sommeil="${e.sommeil}">Retirer</button></div></details>`;
+    if (e.sommeil != null) return `<details class="vignette rvig" open><summary><b>${e.titre}<small>${e.meta}</small></b><span>${e.resume}</span></summary>${e.lieu ? `<p>${infosLieu(e.lieu).join('<br>')}</p>` : ''}<div class="ract"><button type="button" class="ghost small" data-sommeil="${e.sommeil}">Retirer</button></div></details>`;
     if (!e.lignes.length && !e.s) return `<div class="vignette rvig fin"><div class="rfin"><b>${e.titre}<small>${e.meta}</small></b></div></div>`;
     const id = e.s?.cle ? ` data-cle="${esc(e.s.cle)}"` : e.s?.man != null ? ` data-man="${e.s.man}"` : '';
     return `<details class="vignette rvig${e.s?.cand ? ' propose' : ''}"${id} open><summary><b>${e.titre}<small>${e.meta}</small></b><span>${esc(e.resume)}</span></summary>${e.lignes.length ? `<ul class="rl">${e.lignes.map(l => `<li>${l}</li>`).join('')}</ul>` : ''}${e.pastEn ? `<div class="ract rsel"><span>Envie de manger moins salé ?</span><button type="button" class="ghost small" data-pasten="${esc(e.pastEn.id)}">Mettre aussi des pastilles : ${esc(e.pastEn.nom)}</button></div>` : ''}${boutons(e)}</details>` + alerte(e.s || (i === 1 ? S0 : null));
@@ -1347,8 +1347,8 @@ const OSM_TYPES = [
   ['commerce', t => t.amenity === 'fuel', 'Station-service']
 ];
 function requeteOsm(pts) {
-  const poly = pts.map(p => `${p[0]},${p[1]}`).join(','), a = `(around:500,${poly})`, b = `(around:1500,${poly})`; // dormir : jusqu'à 1,5 km
-  return `[out:json][timeout:35];(nwr["amenity"~"^(drinking_water|water_point|grave_yard|fuel|restaurant|fast_food|cafe|bar|shelter)$"]${a};nwr["man_made"="water_tap"]${a};nwr["amenity"="fountain"]["drinking_water"="yes"]${a};nwr["landuse"="cemetery"]${a};nwr["shop"~"^(convenience|supermarket|bakery|general)$"]${a};nwr["tourism"~"^(hotel|motel|guest_house|hostel|chalet|apartment|camp_site|alpine_hut|wilderness_hut)$"]${b};);out center tags;`;
+  const poly = pts.map(p => `${p[0]},${p[1]}`).join(','), a = `(around:1000,${poly})`, r = `(around:500,${poly})`, b = `(around:1500,${poly})`; // 4.8 (Vianney) : eau et commerces à 1 km au plus de la trace ; restos 500 m ; dormir 1,5 km
+  return `[out:json][timeout:35];(nwr["amenity"~"^(drinking_water|water_point|grave_yard|fuel)$"]${a};nwr["amenity"~"^(restaurant|fast_food|cafe|bar|shelter)$"]${r};nwr["man_made"="water_tap"]${a};nwr["amenity"="fountain"]["drinking_water"="yes"]${a};nwr["landuse"="cemetery"]${a};nwr["shop"~"^(convenience|supermarket|bakery|general)$"]${a};nwr["tourism"~"^(hotel|motel|guest_house|hostel|chalet|apartment|camp_site|alpine_hut|wilderness_hut)$"]${b};);out center tags;`;
 }
 // Lieux d'une réponse, placés sur la ligne [lat, lon, km]. Si la route repasse au même endroit plus tard (aller-retour), le lieu compte aux deux passages.
 function lireOsm(data, ligne) {
@@ -1356,7 +1356,7 @@ function lireOsm(data, ligne) {
   (data.elements || []).forEach(el => {
     const t = el.tags || {}, lat = el.lat ?? el.center?.lat, lon = el.lon ?? el.center?.lon; if (lat == null) return;
     const ty = OSM_TYPES.find(([, f]) => f(t)); if (!ty) return;
-    const max = ty[0] === 'dodo' ? 2 : 1.2, passages = [];
+    const max = ty[0] === 'dodo' ? 2 : 1, passages = [];
     for (let i = 1; i < ligne.length; i++) {
       const A = ligne[i - 1], B = ligne[i], { d, f } = Moteur.distSegment({ lat, lon }, { lat: A[0], lon: A[1] }, { lat: B[0], lon: B[1] }); if (d > max) continue;
       const km = A[2] + f * (B[2] - A[2]), p = passages.at(-1);
@@ -1397,15 +1397,17 @@ let osmEnCours = null, osmMsg = '';
 /* 3.98 : la trace est découpée en morceaux de 50 km. Chaque serveur en prend un à la fois ; un morceau raté repart dans la file,
    coupé en deux s'il est trop lourd. Chaque morceau reçu est gardé et utilisé tout de suite ; ceux qui manquent (osm.manque)
    sont redemandés par « Relancer », sans refaire le reste. Au bout de 6 minutes on s'arrête avec ce qu'on a. */
-async function chercherOsm() {
+async function chercherOsm(pres) { // pres : km à chercher en premier
   const g = sortie.gpx; if (!g?.pts?.length || osmEnCours === g) return;
   osmEnCours = g; osmMsg = '';
   const ligne = await ligneTrace(g), fin = ligne.at(-1)[2], limite = Date.now() + 360e3, actif = () => sortie.gpx === g, file = [];
   const avant = sortie.osm;
-  if (!avant?.manque?.length) sortie.osm = { date: today(), points: avant?.points || [], sans: avant?.sans, manque: [[0, fin]] };
+  // une recherche d'avant la 4.8 s'arrêtait à 500 m de la route : on la refait en gardant les choix
+  if (!avant?.manque?.length || avant.rayon !== 1) sortie.osm = { rayon: 1, date: today(), points: avant?.points || [], sans: avant?.sans, manque: [[0, fin]] };
   sortie.osm.manque.forEach(([a, b]) => { const n = Math.max(1, Math.ceil((b - a) / 50)); for (let i = 0; i < n; i++) file.push({ a: a + (b - a) * i / n, b: a + (b - a) * (i + 1) / n, essais: 0 }); });
+  if (pres != null) file.sort((x, y) => Math.abs(x.a + x.b - 2 * pres) - Math.abs(y.a + y.b - 2 * pres));
   const enVol = new Set(), rates = []; let faits = 0, absents = 0;
-  const etat = () => { const n = faits + file.length + enVol.size; osmMsg = `Recherche des lieux près de ta trace…${n > 1 ? ` ${faits} / ${n}` : ''}`; renderEtatOsm(); };
+  const etat = () => { const n = faits + file.length + enVol.size; osmMsg = `Recherche des lieux près de ta trace…${n > 1 ? ` ${faits} / ${n}` : ''}`; renderEtatOsm(); document.querySelectorAll('.rcherche').forEach(x => x.textContent = osmMsg); };
   const recu = (m, data) => {
     const pts = ligne.filter((p, i) => p[2] >= m.a && p[2] <= m.b || ligne[i + 1]?.[2] > m.a && p[2] < m.a || ligne[i - 1]?.[2] < m.b && p[2] > m.b);
     const O = sortie.osm, la = o => o.km >= m.a && o.km <= m.b, vieux = O.points.filter(la), neufs = lireOsm(data, pts);
@@ -1415,7 +1417,7 @@ async function chercherOsm() {
     O.points = trierOsm([...O.points.filter(o => !la(o)), ...choisis, ...neufs]);
     O.manque = unirZones([...file, ...enVol, ...rates].map(x => [x.a, x.b])); O.date = today();
   };
-  etat();
+  etat(); calc(); // les alertes de Ravito montrent l'avancée
   await Promise.all(OSM_SERVEURS.map(async url => {
     let echecs = 0;
     while (actif() && Date.now() < limite) {
@@ -1466,7 +1468,7 @@ const distTxt = e => e == null ? '' : e < 0.1 ? 'au bord de la route' : `à ${fr
 // Les nuits que tu passes dehors : assez longues, pas au départ, et finies avant l'arrivée
 const nuitsDehors = () => { const c = chrono(); return (calculNuit()?.periodes || []).filter(n => n.duree >= 3 && n.de >= 3 && n.a < c.total - 0.5); };
 function ligneDodo(o) {
-  return `<div class="dodo"><span><b>km ${fr(o.km, 0)}</b> · ${esc(o.nom)}<br><small>${horloge(o.km)} · ${distTxt(o.ecart)}${o.tel ? ` · <a href="tel:${esc(o.tel.replace(/\s/g, ''))}">${esc(o.tel)}</a>` : ''}${o.web ? ` · <a href="${esc(/^https?:/.test(o.web) ? o.web : 'https://' + o.web)}" target="_blank" rel="noopener">site</a>` : ''}</small></span><button type="button" class="ghost small" data-dormir="${esc(cleO(o))}">Dormir ici</button></div>`;
+  return `<div class="dodo"><span><b>km ${fr(o.km, 0)}</b> · ${esc(o.nom)}<br><small>${horloge(o.km)} · ${distTxt(o.ecart)}<br>${infosLieu(o).join('<br>')}</small></span><button type="button" class="ghost small" data-dormir="${esc(cleO(o))}">Dormir ici</button></div>`;
 }
 const choixDodo = () => { const h = +S().profil?.dodoH || 3; return `<div class="dodoh"><span class="lbl">Je dors</span><div class="segc">${[[0.5, '30 min'], [1.5, '1 h 30'], [3, '3 h'], [6, '6 h']].map(([v, t]) => `<button type="button" data-dodoh="${v}" aria-pressed="${h === v}">${t}</button>`).join('')}</div></div>`; };
 // Où dormir une nuit donnée : 4 lieux autour de l'endroit où tu seras 3 h après la tombée de la nuit (ou au milieu, si elle est courte)
@@ -1483,10 +1485,10 @@ function renderOsm() {
   const D = (P || []).filter(o => o.type === 'dodo');
   $('osmdodo').innerHTML = D.length ? choixDodo() + D.map(ligneDodo).join('') : '';
   const RS = (P || []).map((o, i) => ({ o, i })).filter(x => x.o.type === 'resto');
-  $('osmresto').innerHTML = RS.map(({ o, i }) => `<label class="check osm"><input type="checkbox" data-resto="${i}"${o.ok ? ' checked' : ''}> <span><b>km ${fr(o.km, 0)}</b> · ${esc(o.nom)}<br><small>${horloge(o.km)} · ${etatLieu(o)}</small></span></label>`).join('');
+  $('osmresto').innerHTML = RS.map(({ o, i }) => `<label class="check osm"><input type="checkbox" data-resto="${i}"${o.ok ? ' checked' : ''}> <span><b>km ${fr(o.km, 0)}</b> · ${esc(o.nom)}<br><small>${horloge(o.km)} · ${etatLieu(o)}<br>${infosLieu(o).join('<br>')}</small></span></label>`).join('');
 }
 const etatLieu = o => { if (o.type === 'cim') return 'eau probable'; if (o.type === 'eau') return enHiver() ? 'souvent coupé en hiver' : ''; if (douteux(o)) return 'boutique à vérifier'; const v = ouvertPassage(o, tempsA(o.km)); return v === true ? 'ouvert' : v === false ? (o.oh ? 'fermé à ton passage' : 'sans doute fermé (nuit)') : 'horaires à vérifier'; };
-document.addEventListener('click', e => { if (e.target.closest?.('.osmgo')) chercherOsm(); });
+document.addEventListener('click', e => { const b = e.target.closest?.('.osmgo, [data-cherche]'); if (b) chercherOsm(b.dataset.cherche ? +b.dataset.cherche : null); });
 document.addEventListener('change', e => {
   const i = e.target.dataset?.resto; if (i == null) return;
   sortie.osm.points[+i].ok = e.target.checked; majArrets();
@@ -1510,6 +1512,36 @@ function retirerArret(s) {
   chgCle = null; majArrets();
   toast(manquesPlan().length > avant ? 'Arrêt retiré, mais il te manquera de quoi tenir : regarde en rouge.' : 'Arrêt retiré.', undo);
 }
+// Une ligne de lieu à choisir : km, nom, heure de passage, état, distance à la trace, lien vers la carte
+const lienCarte = o => `<a href="https://www.google.com/maps/search/?api=1&query=${o.lat},${o.lon}" target="_blank" rel="noopener">carte</a>`;
+/* Horaires OpenStreetMap écrits en français : « Mo-Sa 08:00-19:30; Su off » → « lun–sam 8 h–19 h 30 · dim fermé ». Un mot inconnu reste tel quel. */
+const HOR_MOTS = { Mo: 'lun', Tu: 'mar', We: 'mer', Th: 'jeu', Fr: 'ven', Sa: 'sam', Su: 'dim', PH: 'jours fériés', SH: 'vacances scolaires', off: 'fermé', closed: 'fermé', open: 'ouvert', Jan: 'janv.', Feb: 'févr.', Mar: 'mars', Apr: 'avr.', May: 'mai', Jun: 'juin', Jul: 'juil.', Aug: 'août', Sep: 'sept.', Oct: 'oct.', Nov: 'nov.', Dec: 'déc.', sunrise: 'lever du soleil', sunset: 'coucher du soleil', week: 'semaine' };
+const horairesFr = oh => !oh ? '' : oh.trim() === '24/7' ? '24 h/24, 7 j/7' : oh.replace(/(\d\d?):(\d\d)/g, (_, h, m) => `${+h} h${m === '00' ? '' : ' ' + m}`).replace(/[A-Za-z]+/g, (w, i, t) => w === 'h' ? w : HOR_MOTS[w] ?? w).replace(/\s*-\s*/g, '–').replace(/\s*(;|\|\|)\s*/g, ' · ').replace(/,\s*/g, ', ').replace(/ · $/, '');
+// Téléphones à toucher pour appeler (plusieurs numéros possibles), et site
+const liensTel = o => (o.tel || '').split(/[;,\/]/).map(t => t.trim()).filter(t => t.replace(/\D/g, '').length >= 4).map(t => `<a class="tel" href="tel:${t.replace(/\(0\)/g, '').replace(/[^+\d]/g, '')}">${esc(t)}</a>`);
+const lienSite = o => o.web ? `<a href="${esc(/^https?:/i.test(o.web) ? o.web : 'https://' + o.web)}" target="_blank" rel="noopener">site</a>` : '';
+// Horaires, puis téléphone, site et carte ; rien quand la carte ne le dit pas
+const infosLieu = o => [o.oh ? esc(horairesFr(o.oh)) : '', [...liensTel(o), lienSite(o), lienCarte(o)].filter(Boolean).join(' · ')].filter(Boolean);
+const ligneLieu = (o, attr, plus) => `<div class="dodo"><span><b>km ${fr(o.km, 0)}</b> · ${esc(o.nom)}<br><small>${[horloge(o.km), etatLieu(o), distTxt(o.ecart)].filter(Boolean).join(' · ')}${plus ? `<br>${plus}` : ''}<br>${infosLieu(o).join('<br>')}</small></span><button type="button" class="ghost small" ${attr}="${esc(cleO(o))}">Choisir</button></div>`;
+/* 4.8 (Vianney) : quand on est à sec, les vrais lieux de la route, dans les 10 km avant et après. Ceux d'avant d'abord ;
+   rien dans les 10 km avant : on remonte jusqu'à l'arrêt précédent. Fermés au passage et pompes automatiques écartés. Au plus 2 par tranche de 3 km. */
+function lieuxManque(s, m) {
+  const pris = new Set(dernierCalc?.pr?.stops.map(x => x.cle)), n = {}, bon = o => (m.eau ? ['eau', 'cim', 'commerce', 'resto'] : ['commerce', 'resto']).includes(o.type) && !pris.has(cleO(o)) && !douteux(o) && (o.ecart ?? 0) <= 1 && o.km > s.km + 1 && o.km < m.a - 0.5 && (o.type === 'eau' || o.type === 'cim' || ouvertPassage(o, tempsA(o.km)) !== false);
+  const L = (sortie.osm?.points || []).filter(bon), rang = o => Math.abs(o.km - m.sec) + 5 * (o.ecart || 0) + (o.type === 'cim' || o.type === 'resto' ? 3 : 0);
+  const garder = (X, max) => X.sort((a, b) => rang(a) - rang(b)).filter(o => { const c = Math.floor(o.km / 3); n[c] = (n[c] || 0) + 1; return n[c] <= 2; }).slice(0, max).sort((a, b) => a.km - b.km);
+  const tot = L.filter(o => o.km <= m.sec), pres = tot.filter(o => o.km >= m.sec - 10);
+  return { avant: garder(pres.length ? pres : tot, 5), loin: !pres.length && tot.length > 0, apres: garder(L.filter(o => o.km > m.sec && o.km <= m.sec + 10), 3) };
+}
+function choixManque(s, m) {
+  const O = sortie.osm, km = `<button type="button" class="ghost small" data-ajkm="${m.ici}" data-ajty="${m.eau ? 'e' : 'c'}">Saisir un km</button>`;
+  if (!sortie.gpx?.pts) return `<p>Importe ta trace GPX : l'appli te listera les lieux sur ta route.</p><div class="ract"><button type="button" class="small" data-trace>Importer ma trace</button>${km}</div>`;
+  const { avant, loin, apres } = lieuxManque(s, m), cherche = osmEnCours && osmEnCours === sortie.gpx;
+  const trou = !O || O.rayon !== 1 || (O.manque || []).some(([a, b]) => a < m.sec + 10 && b > Math.max(s.km, m.sec - 10)), mot = m.eau ? 'à sec' : 'à court';
+  const bouton = cherche ? `<p class="rcherche">${esc(osmMsg)}</p>` : trou ? `${osmMsg ? `<p>${esc(osmMsg)}</p>` : ''}<div class="ract"><button type="button" class="small" data-cherche="${Math.round(m.sec)}">${avant.length || apres.length ? 'Chercher plus de lieux' : 'Chercher les lieux sur ma route'}</button>${avant.length || apres.length ? '' : km}</div>` : '';
+  if (!avant.length && !apres.length) return bouton || `<p>Aucun lieu ouvert connu à moins de 1 km de ta trace entre le km ${fr(s.km, 0)} et le km ${fr(Math.min(m.a, m.sec + 10), 0)}. Pars avec plus ${m.eau ? "d'eau" : 'à manger'}, ou :</p><div class="ract">${km}</div>`;
+  return (loin ? '<p>Rien dans les 10 km avant. Plus tôt sur ta route :</p>' : '') + avant.map(o => ligneLieu(o, 'data-choisir')).join('') +
+    (apres.length ? `${avant.length ? '' : `<p>Aucun lieu connu avant d'être ${mot}.</p>`}<p class="tard">Trop tard, sauf à ${m.eau ? "économiser l'eau" : 'te rationner'} :</p>` + apres.map(o => ligneLieu(o, 'data-choisir', `${fr(Math.max(1, o.km - m.sec), 0)} km après être ${mot}`)).join('') : '') + bouton;
+}
 // Lieux voisins pour « Changer » : les plus proches, au plus 2 par tranche de 3 km ; seulement des commerces si on doit y acheter à manger
 function voisins(s) {
   const St = dernierCalc.pr.stops, pris = new Set(St.map(x => x.cle)), n = {}, avant = St.filter(x => x.km < s.km && x.secKm).at(-1);
@@ -1529,7 +1561,8 @@ $('rplan').addEventListener('click', e => {
   else if (d.ajkm) ouvrirAjout({ km: +d.ajkm, t: d.ajty });
   else if (d.pasten) { const avant = contenants(), x = avant.find(c => c.id === d.pasten); majCt(l => { const c = l.find(c => c.id === d.pasten); if (c) { c.contenu = 'elec'; c.sel = true; delete c.pp; } }); toast(`${x?.nom || 'Contenant'} : pastilles ajoutées.`, () => majCt(l => l.splice(0, l.length, ...avant))); }
   else if (d.dormir) dormirIci(d.dormir);
-  else if (d.leve) { const [x, y] = d.leve.split('|').map(Number); sortie.osm.sans = (sortie.osm.sans || []).filter(z => z[1] <= x + 0.01 || z[0] >= y - 0.01); majArrets(); if (manquesPlan().some(m => m.de >= x - 0.01 && m.de < y)) toast('Aucun autre lieu connu sur ce tronçon.'); }
+  else if (d.trace != null) $('gpx').click();
+  else if (d.choisir) { const o = lieuOsm(d.choisir), undo = photoArrets(); if (!o) return; o.ok = true; o.garde = true; majArrets(); toast(`Arrêt ajouté au km ${fr(o.km, 0)}.`, undo); }
   else if (d.sommeil != null) { const undo = photoArrets(), L = lireSiestes(), x = siestesPlacees().find(z => z.i === +d.sommeil); ecrireSiestes(L.filter((_, i) => i !== +d.sommeil)); if (x) (sortie.osm?.points || []).forEach(o => { if (o.type === 'dodo' && o.ok && Math.abs(o.km - x.km) < 3) o.ok = false; }); majArrets(); toast('Sommeil retiré.', undo); }
 });
 function dormirIci(cle) {
