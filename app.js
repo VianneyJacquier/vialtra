@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '4.2';
+const VERSION = '4.3';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -126,7 +126,7 @@ const MODELE = remonteElec([
   ['Vêtements portés','Cuissard (meilleure peau de chamois)','o','o'],['Vêtements portés','Sous-maillot','o','o'],['Vêtements portés','Maillot','o','o'],['Vêtements portés','Tour de cou','o','o'],['Vêtements portés','Gants','o','o'],['Vêtements portés','Chaussettes','o','o'],['Vêtements portés','Casque','o','o'],['Vêtements portés','Lunettes','o','o'],['Vêtements portés','Manchettes','o','o',['tempere']],['Vêtements portés','Sous-maillot mérinos (à la place du fin)','o','o',['froid']],['Vêtements portés','Jambières ou collant','o','o',['froid']],['Vêtements portés','Gants chauds','o','o',['froid']],['Vêtements portés','Couvre-chaussures','o','o',['froid']],['Vêtements portés','Bonnet sous le casque','p','o',['froid']],['Vêtements portés','Casquette sous le casque','p','p',['chaud']],['Vêtements portés','Crème solaire','o','o',['chaud']],
   ['Vêtements en sac','Veste imperméable','o','o'],['Vêtements en sac','Chaussettes sèches','p','o',['long']],['Vêtements en sac','Crème de chamois en tube de voyage','n','o',['long']],['Vêtements en sac','Doudoune synthétique légère (nuit sous 8 °C)','n','p',['froid']],
   ['Électronique','GPS chargé, trace GPX chargée et vérifiée','o','o'],['Électronique','Montre chargée, suivi en direct activé et lien envoyé','o','o'],['Électronique','Téléphone chargé, cartes hors ligne','o','o'],['Électronique','Lumière avant ≥ 800 lumens','o','o',['nuit']],['Électronique','Lumière arrière','o','o'],['Électronique','Lumière arrière de secours','o','o',['nuit','long']],['Électronique','Lampe frontale','n','o',['nuit']],['Électronique','Batterie de dérailleur de rechange chargée','p','o'],['Électronique','Power bank 10 000 mAh minimum','p','o',['long']],['Électronique','Câbles pour tout recharger','p','o',['long']],['Électronique','Adaptateur secteur multi-ports USB','n','p',['long']],['Électronique','Chargeur de batterie de dérailleur','n','p',['long']],['Électronique','Mini-pompe','o','o'],
-  ['Vêtements portés','Gilet réfléchissant (obligatoire la nuit hors agglomération)','o','o',['nuit']],['Sécurité et papiers','Couverture de survie','p','o'],['Sécurité et papiers','Petite trousse de soins','o','o'],['Sécurité et papiers','Carte bancaire','o','o'],['Sécurité et papiers','Un peu de liquide','o','o'],['Sécurité et papiers','Pièce d’identité','o','o'],['Sécurité et papiers','Carte vitale','o','o'],['Sécurité et papiers','Numéro d’urgence de l’organisation','n','o'],
+  ['Vêtements portés','Gilet réfléchissant (obligatoire la nuit hors agglomération)','o','o',['nuit']],['Sécurité et papiers','Couverture de survie','p','o'],['Sécurité et papiers','Petite trousse de soins','o','o'],['Sécurité et papiers','Un peu de liquide','o','o'],['Sécurité et papiers','Pièce d’identité','o','o'],['Sécurité et papiers','Numéro d’urgence de l’organisation','n','o'],
   ['Sommeil','Masque de sommeil pour les micro-siestes','n','o',['nuit']],
   // 3.6 : liste générique « à pied » (course, trail, rando, ski), volontairement courte en attendant des pratiquants
   ['Vêtements portés','Chaussures adaptées au terrain, déjà rodées','o','o'],['Vêtements portés','Short ou collant de course','o','o'],['Vêtements portés','Haut technique respirant','o','o'],['Vêtements portés','Casquette ou bandeau','p','o'],
@@ -198,7 +198,7 @@ const Store = (() => {
       const d = JSON.parse(txt);
       if (d.format !== 'ultra-carnet') throw new Error('ce fichier ne vient pas de ce carnet.');
       const n = vide();
-      for (const k of ['liste', 'coches', 'mode', 'velo', 'pressions', 'profil', 'menu', 'velos', 'veloActif', 'chaussures', 'v27', 'v36', 'v399', 'hist', 'propVu']) if (d[k] != null) n[k] = d[k];
+      for (const k of ['liste', 'coches', 'mode', 'velo', 'pressions', 'profil', 'menu', 'velos', 'veloActif', 'chaussures', 'v27', 'v36', 'v399', 'v43', 'hist', 'propVu']) if (d[k] != null) n[k] = d[k];
       (d.notes || []).forEach(x => x?.id && (n.notes[x.id] = x));
       (d.entretien || []).forEach(x => x?.id && (n.entretien[x.id] = x));
       n.init = true; S = n; save();
@@ -251,6 +251,10 @@ if (S().init && !S().v399) {
   let l = (S().liste || []).map(i => VESTE.test(i.nom || '') ? { ...i, entr: 'o', course: 'o', quand: [] } : i.quand?.includes('pluie') ? { ...i, quand: i.quand.filter(q => q !== 'pluie') } : i);
   if (l.length && !l.some(i => VESTE.test(i.nom || ''))) l = [...l, { ...MODELE.find(m => m.nom === 'Veste imperméable') }];
   Store.set('liste', l); Store.set('v399', true);
+}
+// 4.3 : carte bancaire et carte Vitale retirées une seule fois (nom exact : une ligne ajoutée ou renommée reste)
+if (S().init && !S().v43) {
+  Store.set('liste', (S().liste || []).filter(i => !/^\s*carte (bancaire|vitale)\s*$/i.test(i.nom || ''))); Store.set('v43', true);
 }
 $('ver').textContent = VERSION;
 
@@ -325,7 +329,7 @@ document.querySelectorAll('[data-start]').forEach(b => b.addEventListener('click
   Store.set('profil', { ...PROFIL_DEFAUT, ...S().profil, pcy: +$('w_pcy').value || '', typev: ty, ...(neuf ? { contenants: [{ id: 'c1', nom: 'Bidon', ml: 750, n: 2, sel: true }], ctVerif: true } : {}) });
   if (ACTIVITES[ty]) { sortie.terrain = ty; memoSortie(); if ($('s_terrain')) $('s_terrain').value = ty; }
   if (b.dataset.start === 'vide') edition = true;
-  Store.set('v399', true); Store.set('init', true);
+  Store.set('v399', true); Store.set('v43', true); Store.set('init', true);
   location.hash = '#accueil'; route();
 }));
 $('wimp').addEventListener('change', async e => {
