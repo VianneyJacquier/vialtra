@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '4.5';
+const VERSION = '4.6';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -831,11 +831,11 @@ function planRavitos(km, ravs, p, cap, C, prof, pris = []) {
   // Où et quand on est à sec, avec x heures de roulage de réserve à partir de l'arrêt s ; « avant quoi » pour l'alerte
   const aSec = (s, x) => { const k = chP.kDeR(s.r + x); return `au km ${fr(k, 0)}, vers ${heureA(chP.tA(k))}`; }, avant = (j, quoi) => stops[j].type === 'arrivee' ? `avant l'arrivée (km ${fr(stops[j].km, 0)})` : `prochain ${quoi} au km ${fr(stops[j].km, 0)}`;
   // où ajouter un arrêt : un peu avant d'être à sec, assez loin pour qu'un seul arrêt suffise quand c'est possible
-  const avantSec = (s, x, but) => { const sec = chP.kDeR(s.r + x), tot = Math.ceil(chP.kDeR(Math.max(s.r, but.r - x))); return Math.max(1, tot <= sec ? Math.max(tot, Math.floor(s.km + 0.9 * (sec - s.km))) : Math.floor(s.km + 0.9 * (sec - s.km))); };
+  const avantSec = (s, x, rMin) => { const sec = chP.kDeR(s.r + x), tot = Math.ceil(chP.kDeR(Math.max(s.r, rMin))); return Math.max(1, tot <= sec ? Math.max(tot, Math.floor(s.km + 0.9 * (sec - s.km))) : Math.floor(s.km + 0.9 * (sec - s.km))); };
   const avantNuit = (s, k) => { let q = k; while (q > s.km + 1 && ouvertPassage({}, tempsA(q)) === false) q--; return q > s.km + 1 ? q : k; }; // un magasin ouvert, donc avant la nuit
   const alertes = [];
   stops.slice(0, -1).forEach((s, i) => {
-    if (s.eauDispo) { const j = suivant(i, 'eauDispo'), L = (stops[j].r - s.r) * prof.mlH / 1000; s.eau = { L: Math.min(L, cap), jusqua: stops[j], trop: L - cap }; if (L > cap + 0.05) (s.manque ||= []).push({ eau: true, ici: avantSec(s, cap / (prof.mlH / 1000), stops[j]), a: stops[j].km, txt: `À sec d'eau ${aSec(s, cap / (prof.mlH / 1000))} : ${avant(j, "point d'eau")}.` }), alertes.push(`Entre ${s.nom} et ${stops[j].nom} (${fr(stops[j].km - s.km, 0)} km) : ${fr(L)} L à boire pour ${fr(cap)} L de capacité. Repère un point d'eau.`); }
+    if (s.eauDispo) { const j = suivant(i, 'eauDispo'), L = prof.eau(stops[j].r) - prof.eau(s.r), duree = prof.quand(prof.eau(s.r) + cap) - s.r; s.eau = { L: Math.min(L, cap), jusqua: stops[j], trop: L - cap }; if (L > cap + 0.05) (s.manque ||= []).push({ eau: true, ici: avantSec(s, duree, prof.quand(prof.eau(stops[j].r) - cap)), a: stops[j].km, txt: `À sec d'eau ${aSec(s, duree)} : ${avant(j, "point d'eau")}.` }), alertes.push(`Entre ${s.nom} et ${stops[j].nom} (${fr(stops[j].km - s.km, 0)} km) : ${fr(L)} L à boire pour ${fr(cap)} L de capacité. Repère un point d'eau.`); }
   });
   // 3.68 : tout part du départ tant que ça tient dans « Portions que je peux emporter » ;
   // sinon on n'achète en route que quand le stock ne suffit plus jusqu'au prochain commerce ouvert, et on refait le plein.
@@ -847,7 +847,7 @@ function planRavitos(km, ravs, p, cap, C, prof, pris = []) {
     const j = suivant(i, 'ouvert'), stock = Math.max(0, B - rate * s.r), besoin = rate * (stops[j].r - s.r);
     if (i === 0 || stock + 1e-9 < besoin) {
       const n = Math.max(0, Math.min(pmax, reste(s)) - Math.floor(stock));
-      if (besoin > pmax + 1) (s.manque ||= []).push({ ici: avantNuit(s, avantSec(s, pmax / rate, stops[j])), a: stops[j].km, txt: `Plus rien à manger ${aSec(s, pmax / rate)} : ${avant(j, 'commerce')}.` }), alertes.push(`Entre ${s.nom} et ${stops[j].nom} (${fr(stops[j].km - s.km, 0)} km) : il faudrait ${Math.ceil(besoin)} portions, plus que les ${pmax} que tu peux emporter. Prévois un commerce de plus ou augmente ce réglage dans le Profil.`);
+      if (besoin > pmax + 1) (s.manque ||= []).push({ ici: avantNuit(s, avantSec(s, pmax / rate, stops[j].r - pmax / rate)), a: stops[j].km, txt: `Plus rien à manger ${aSec(s, pmax / rate)} : ${avant(j, 'commerce')}.` }), alertes.push(`Entre ${s.nom} et ${stops[j].nom} (${fr(stops[j].km - s.km, 0)} km) : il faudrait ${Math.ceil(besoin)} portions, plus que les ${pmax} que tu peux emporter. Prévois un commerce de plus ou augmente ce réglage dans le Profil.`);
       if (n > 0 || i === 0) { B += n; s.manger = { n, jusqua: stops[j], km: stops[j].km - s.km }; maxCarry = Math.max(maxCarry, Math.floor(stock) + n); }
     }
   });
@@ -873,20 +873,20 @@ function planRavitos(km, ravs, p, cap, C, prof, pris = []) {
   // 3.87 (revue : 3,9 L au départ pour 2,5 L nécessaires, plein complet 9 km avant l'arrivée) : on ne remplit que ce qu'il faut
   // jusqu'à l'arrivée, contenant par contenant (pastilles d'abord, puis énergétique, puis eau plate). En route, on remplit
   // seulement si ce qui reste ne suffit pas jusqu'au prochain point d'eau.
-  const r = prof.mlH / 1000, elecs = pris.filter(x => typeCt(x) === 'elec'), ens = pris.filter(x => typeCt(x) === 'energ');
+  const eauDe = (a, b) => prof.eau(b) - prof.eau(a), elecs = pris.filter(x => typeCt(x) === 'elec'), ens = pris.filter(x => typeCt(x) === 'energ');
   const ordre = [...pris].sort((x, y) => ['elec', 'energ', 'plate'].indexOf(typeCt(x)) - ['elec', 'energ', 'plate'].indexOf(typeCt(y)));
   const remplir = L => { let reste = L; const out = []; ordre.forEach(x => { for (let u = 0; u < x.n && reste > 0.05; u++) { const v = Math.min(x.ml / 1000, reste); out.push({ x, v }); reste -= v; } }); return out; };
   const compter = f => { f.forEach(({ x }) => { if (typeCt(x) === 'elec') pastilles += ppCt(x); if (typeCt(x) === 'energ') doses[x.id] = (doses[x.id] || 0) + 1; }); };
   let pastilles = 0; const doses = Object.fromEntries(ens.map(x => [x.id, 0]));
-  const L0 = Math.min(cap, r * tFin); stops[0].fill = remplir(L0); stops[0].litres = L0; compter(stops[0].fill);
+  const L0 = Math.min(cap, prof.eau(tFin)); stops[0].fill = remplir(L0); stops[0].litres = L0; compter(stops[0].fill);
   // jusqu'où va l'eau après un plein ; rien si l'alerte rouge le dit déjà
-  const tient = (s, L) => { s.secKm = chP.kDeR(s.r + L / r); if (!s.manque?.some(m => m.eau)) s.tient = L >= r * (tFin - s.r) - 0.05 ? "Assez d'eau jusqu'à l'arrivée." : `Eau jusqu'au km ${aSec(s, L / r).slice(6)}.`; };
+  const tient = (s, L) => { const x = prof.quand(prof.eau(s.r) + L) - s.r; s.secKm = chP.kDeR(s.r + x); if (!s.manque?.some(m => m.eau)) s.tient = L >= eauDe(s.r, tFin) - 0.05 ? "Assez d'eau jusqu'à l'arrivée." : `Eau jusqu'au km ${aSec(s, x).slice(6)}.`; };
   let W = L0, tDer = 0; tient(stops[0], L0);
   stops.slice(1, -1).forEach((s, i0) => {
-    const i = i0 + 1; W = Math.max(0, W - r * (s.r - tDer)); tDer = s.r; if (!s.eauDispo) return;
-    const j = suivant(i, 'eauDispo'), besoin = r * (stops[j].r - s.r);
+    const i = i0 + 1; W = Math.max(0, W - eauDe(tDer, s.r)); tDer = s.r; if (!s.eauDispo) return;
+    const j = suivant(i, 'eauDispo'), besoin = eauDe(s.r, stops[j].r);
     s.reste = W;
-    if (W + 1e-9 < besoin) { const cible = Math.min(cap, r * (tFin - s.r)), aj = Math.max(0, cible - W); s.remplir = true; s.fill = remplir(aj); s.litres = aj; compter(s.fill); W = cible; tient(s, W); }
+    if (W + 1e-9 < besoin) { const cible = Math.min(cap, eauDe(s.r, tFin)), aj = Math.max(0, cible - W); s.remplir = true; s.fill = remplir(aj); s.litres = aj; compter(s.fill); W = cible; tient(s, W); }
   });
   return { stops, pastilles, doses, alertes, depart: stops[0].manger.n, max: maxM.manger.n, avecRavitos: ravs.length > 0, achats: stops.slice(1).filter(s => s.manger && s.manger.n > 0).map(s => ({ km: s.km, n: s.manger.n })) };
 }
@@ -894,11 +894,11 @@ function planRavitos(km, ravs, p, cap, C, prof, pris = []) {
 /* 3.98 (Vianney : « l'appli propose, c'est moi qui choisis ») : arrêts proposés le long de la trace.
    Le moins d'arrêts possible : on va aussi loin que l'eau et la nourriture emportées le permettent, puis on choisit le meilleur lieu
    avant d'être à court (ouvert au passage, horaires connus, près de la route). D'abord la nourriture, puis l'eau entre ces arrêts.
-   rEau = litres par heure de roulage, rPor = portions par heure. Les lieux gardés et les arrêts saisis comptent ; on ne propose rien
+   eau(r) = litres bus après r heures de roulage, rPor = portions par heure. Les lieux gardés et les arrêts saisis comptent ; on ne propose rien
    dans les zones où un arrêt a été retiré (sortie.osm.sans). */
 const cleO = o => `${o.id}@${Math.round(o.km)}`;
 const douteux = o => o.quoi === 'Station-service' && (!o.boutique || o.h24); // pompe sans boutique connue, ou « 24/7 » : souvent un simple automate
-function proposerArrets(cap, rEau, rPor, pmax, exclus) {
+function proposerArrets(cap, eau, rPor, pmax, exclus) {
   const c = chrono(), P = sortie.osm?.points; if (!c || !P) return [];
   const fin = c.roulage, sans = sortie.osm.sans || [], hiver = enHiver(), jour = t => new Date(debutSortie().getTime() + t * 3600e3);
   const fixes = [...lireRavitos(), ...osmFixes()].filter(x => x.km < c.km).map(x => { const ok = x.eau || ouvertPassage(x, c.tA(x.km)) !== false; return { r: c.rA(x.km), eau: ok, com: ok && !x.eau }; });
@@ -911,21 +911,21 @@ function proposerArrets(cap, rEau, rPor, pmax, exclus) {
     return { o, r: c.rA(o.km), com, eau: true, malus };
   }).filter(Boolean);
   const choisis = [];
-  const passe = (portee, cle) => {
-    let pos = 0;
-    for (let n = 0; n < 80 && fin - pos > portee + 1e-6; n++) {
-      const relais = [...fixes, ...choisis].filter(x => x[cle] && x.r > pos + 1e-6).sort((a, b) => a.r - b.r), pres = relais.filter(x => x.r - pos <= portee);
-      if (pres.length) { pos = pres.at(-1).r; continue; }
-      const L = cand.filter(x => x[cle] && x.r > pos + 1e-6 && !choisis.includes(x)), dans = L.filter(x => x.r - pos <= portee);
+  const passe = (portee, cle, u) => { // u : heures de roulage → unité de la réserve (portions ou litres)
+    const but = u(fin); let pos = 0;
+    for (let n = 0; n < 80 && but - pos > portee + 1e-6; n++) {
+      const relais = [...fixes, ...choisis].filter(x => x[cle] && u(x.r) > pos + 1e-6).sort((a, b) => a.r - b.r), pres = relais.filter(x => u(x.r) - pos <= portee);
+      if (pres.length) { pos = u(pres.at(-1).r); continue; }
+      const L = cand.filter(x => x[cle] && u(x.r) > pos + 1e-6 && !choisis.includes(x)), dans = L.filter(x => u(x.r) - pos <= portee);
       // aller loin, mais sans arriver à sec : au-delà de 90 % de l'autonomie, le score redescend vite
-      const note = x => { const f = (x.r - pos) / portee; return (f <= 0.9 ? 10 * f : 9 - 30 * (f - 0.9)) - x.malus; };
+      const note = x => { const f = (u(x.r) - pos) / portee; return (f <= 0.9 ? 10 * f : 9 - 30 * (f - 0.9)) - x.malus; };
       const y = dans.length ? dans.reduce((a, b) => note(b) > note(a) ? b : a) : L.reduce((a, b) => !a || b.r < a.r ? b : a, null);
-      if (!y || (!dans.length && relais[0]?.r <= y.r)) { if (!relais.length) return; pos = relais[0].r; continue; }
-      choisis.push(y); pos = y.r;
+      if (!y || (!dans.length && relais[0]?.r <= y.r)) { if (!relais.length) return; pos = u(relais[0].r); continue; }
+      choisis.push(y); pos = u(y.r);
     }
   };
-  if (rPor > 0) passe(pmax / rPor, 'com');
-  if (cap > 0) passe(cap / rEau, 'eau');
+  if (rPor > 0) passe(pmax, 'com', h => h * rPor);
+  if (cap > 0) passe(cap, 'eau', eau);
   const p = { ...PROFIL_DEFAUT, ...S().profil };
   return choisis.map(({ o }) => ({ ...osmPt(o), cand: true, min: o.type === 'commerce' ? +p.arrc || 0 : +p.arre || 0 })).sort((a, b) => a.km - b.km);
 }
@@ -939,17 +939,19 @@ function calc() {
   const pf = { ...PROFIL_DEFAUT, ...S().profil };
   const p = { vitesse: +$('v').value || 19, profil: $('c').value, pastillesParBidon: +pf.pb || 2, gParPiece: +pf.gp || 30 };
   const km = +$('km').value || 0, gilet = plateOk;
-  const prof = besoinsT(tempSortie()), cap = Moteur.capacite(pris);
+  let prof = besoinsSortie(); const cap = Moteur.capacite(pris);
   const exclus = calc.exclus || new Set(); // lieux écartés : commerces fermés une fois les pauses comptées, ou arrêts où il n'y aurait rien à faire
   { // les pauses changent les heures de passage, donc les commerces ouverts : on recommence jusqu'à ce que ça ne bouge plus
     const gB = cap ? pris.filter(x => typeCt(x) === 'energ').reduce((t, x) => t + prof.mlH * (x.ml * x.n / 1000) / cap * (+x.g || 0) / x.ml, 0) : 0, rPor = Math.max(0, C.glucidesH - gB) / p.gParPiece;
     candUtiles = [];
     for (let i = 0; i < 10; i++) {
-      const n = km ? proposerArrets(cap, prof.mlH / 1000, rPor, Math.max(1, +pf.pmax || 20), exclus) : [], pareil = n.map(x => x.cle).join() === candUtiles.map(x => x.cle).join();
+      prof = besoinsSortie(); // les pauses décalent aussi les heures chaudes et fraîches
+      const n = km ? proposerArrets(cap, prof.eau, rPor, Math.max(1, +pf.pmax || 20), exclus) : [], pareil = n.map(x => x.cle).join() === candUtiles.map(x => x.cle).join();
       candUtiles = n; const fermes = n.filter(x => !x.eau && ouvertPassage(x, tempsA(x.km)) === false); fermes.forEach(x => exclus.add(x.cle));
       if (pareil && !fermes.length) break;
     }
   }
+  prof = besoinsSortie();
   const ch = chrono(), b = Moteur.besoins({ ...p, sud: prof, vitesse: ch ? km / (ch.roulage || ch.total) : p.vitesse, km }); // 3.87 : besoins sur le temps de roulage
   // Boisson énergétique : on suppose que tu bois chaque contenant au prorata de sa contenance
   const energ = pris.filter(x => typeCt(x) === 'energ').map(x => { const L = cap ? b.eauL * (x.ml * x.n / 1000) / cap : 0; return { x, L, g: L * 1000 * (+x.g || 0) / x.ml, doses: Math.ceil(L * 1000 / x.ml - 1e-9) }; });
@@ -998,7 +1000,7 @@ function calc() {
   const caf = planCafeine(ch?.total || b.h);
   dernierCalc = { b, sale, gilet, C: { ...C }, caf, p, pr, pris, energ, ch };
   $('hyp').innerHTML = [
-    `Eau : ${fr(prof.mlH, 0)} ml par heure à ${prof.nom} (tableau de Mon profil).`,
+    `Eau : ${fr(prof.mlH, 0)} ml par heure en moyenne, pour ${prof.nom} (tableau de Mon profil)${$('tmin').value === '' ? '' : `. Température calculée heure par heure : la plus basse vers 6 h, la plus haute vers 15 h`}.`,
     `Sodium : tu en perds environ ${fr(prof.naH, 0)} mg par heure. Le plan en remplace ${PART_NA * 100} %, soit ${fr(PART_NA * prof.naH, 0)} mg par heure : tout remplacer n'est pas nécessaire. Pastilles : ${fr(b.h ? b.pastilles * C.mgParPastille / b.h : 0, 0)} mg par heure (${C.mgParPastille} mg chacune)${sale?.n ? `, le reste avec ${sale.n} portion${sale.n > 1 ? 's' : ''} salée${sale.n > 1 ? 's' : ''} d'environ ${NA_SALE} mg` : ''}.`,
     `Glucides : ${C.glucidesH} g par heure, comptés en portions de ${fr(p.gParPiece, 0)} g (gel, barre, pâte de fruits…)${gBoisson ? `, moins ce qu'apporte la boisson énergétique (${fr(gBoisson / b.h, 0)} g/h, en supposant que tu bois chaque contenant au prorata de sa contenance)` : ''}.`,
     `Contenants pris : ${pris.map(x => `${x.n} × ${x.nom} de ${fr(x.ml, 0)} ml`).join(', ') || 'aucun'}, soit ${fr(cap)} L.`,
@@ -1038,12 +1040,13 @@ function renderPlan(pr, b, prof, C, p, pris, sale, gH) {
   const dosesRes = pris.filter(x => typeCt(x) === 'energ').map(x => [x, (pr.doses[x.id] || 0) - (S0.fill || []).filter(f => f.x.id === x.id).length]).filter(d => d[1] > 0);
   etapes.push({ titre: 'Emporte avec toi', meta: `départ ${heureA(0)}`, resume: toutPlein ? 'Tout plein' : `${fr(S0.litres || 0)} L`, lignes: [...remplis(S0.fill), reserve > 0 ? `${past(reserve)} en réserve, pour les recharges` : '', ...dosesRes.map(([x, n]) => `${n} dose${n > 1 ? 's' : ''} de boisson énergétique en réserve`), S0.manger?.n ? por(S0.manger.n) + dont(S0.manger) + (S0.manger.sale ? ' (bretzels, crackers)' : '') : ''].filter(Boolean) });
   // le rythme, le même du départ à l'arrivée
-  const cad = min => min < 90 ? `${Math.max(5, Math.round(min / 5) * 5)} min` : hm(Math.round(min / 30) / 2), types = new Set(pris.map(typeCt));
+  const cad = min => min < 90 ? `${Math.max(5, Math.round(min / 5) * 5)} min` : hm(Math.round(min / 30) / 2), types = new Set(pris.map(typeCt)), arr = x => Math.round(x / 50) * 50;
   etapes.push({ titre: 'En roulant', meta: `calculé pour ${prof.nom}`, resume: '', t: -1, lignes: [
-    `Bois à ta soif, environ ${fr(Math.round(prof.mlH / 50) * 50, 0)} ml par heure${types.size > 1 ? ', en alternant tes contenants' : ''}.`,
+    `Bois à ta soif, ${arr(prof.haut) === arr(prof.bas) ? `environ ${fr(arr(prof.haut), 0)} ml par heure` : `environ ${fr(arr(prof.haut), 0)} ml par heure aux heures chaudes, ${fr(arr(prof.bas), 0)} aux heures fraîches`}${types.size > 1 ? ', en alternant tes contenants' : ''}.`,
     gH > 0 ? `Mange 1 portion toutes les ${cad(60 * p.gParPiece / gH)}${sale?.n > 1 ? `, une sur ${Math.max(2, Math.round(b.pieces / sale.n))} salée` : ''}.` : '',
     sale?.n === 1 ? 'Prends la portion salée à mi-parcours.' : '',
-    S0.tient || ''].filter(Boolean), pastEn: sale?.ct });
+    S0.tient || '',
+    $('tmin').value === '' && (calculNuit()?.total || 0) >= 1 ? 'Tu roules de nuit : remplis « Au plus froid » dans <a href="#sortie">Ma sortie</a> pour ajuster l\'eau et le sel.' : ''].filter(Boolean), pastEn: sale?.ct });
   pr.stops.slice(1, -1).forEach(s => {
     const L = [], achat = s.manger?.n || 0;
     if (s.cand && !s.remplir && !achat) return; // 3.87 : lieu proposé, rien à y faire
@@ -1869,6 +1872,29 @@ function besoinsT(T) {
   let i = c.findIndex(x => x >= T); if (i < 0) i = c.length - 1;
   const lin = k => i === 0 || T >= c.at(-1) ? +t[i][k] : +t[i - 1][k] + (+t[i][k] - +t[i - 1][k]) * (T - c[i - 1]) / (c[i] - c[i - 1]);
   return { nom: `${fr(T, 0)} °C`, mlH: Math.round(lin('ml')), naH: Math.round(lin('na')) };
+}
+/* 4.6 (Vianney : « que les calculs s'adaptent à la température ») : température heure par heure, entre « Au plus froid » (vers 6 h)
+   et « Température prévue » (vers 15 h). Sans « Au plus froid », une seule température, comme avant.
+   eau(r) = litres à boire après r heures de roulage ; quand(L) = l'inverse. mlH et naH = moyennes sur la sortie. */
+function tempA(heure) {
+  const M = tempSortie(), v = $('tmin').value, m = v === '' ? M : Math.min(M, +v), h = ((heure % 24) + 24) % 24;
+  const f = h >= 6 && h < 15 ? (1 - Math.cos(Math.PI * (h - 6) / 9)) / 2 : (1 + Math.cos(Math.PI * ((h + 24 - 15) % 24) / 15)) / 2;
+  return m + (M - m) * f;
+}
+function besoinsSortie() {
+  const c = chrono(), M = tempSortie(), p0 = besoinsT(M), d = debutSortie(), dep = d.getHours() + d.getMinutes() / 60;
+  if (!c || !(c.roulage > 0)) return { ...p0, eau: h => h * p0.mlH / 1000, quand: L => L * 1000 / p0.mlH, haut: p0.mlH, bas: p0.mlH };
+  const R = [0], E = [0]; let na = 0, tb = Infinity, th = -Infinity, ml = p0.mlH; const vus = new Map(), besoin = T => { const k = Math.round(T * 10); if (!vus.has(k)) vus.set(k, besoinsT(k / 10)); return vus.get(k); }; // au dixième de degré, pour ne pas ralentir
+  for (let i = 1; i < c.R.length; i++) {
+    const dr = c.R[i] - c.R[i - 1]; if (dr <= 0) continue; // en pause ou endormi : rien à compter
+    const T = tempA(dep + (c.T[i] + c.T[i - 1]) / 2), b = besoin(T); tb = Math.min(tb, T); th = Math.max(th, T);
+    ml = b.mlH; na += dr * b.naH; R.push(c.R[i]); E.push(E.at(-1) + dr * ml / 1000);
+  }
+  // lecture d'une courbe croissante, prolongée au dernier rythme au-delà de l'arrivée
+  const lire = (X, Y, x, pente) => { if (x >= X.at(-1)) return Y.at(-1) + (x - X.at(-1)) * pente; if (x <= 0) return 0; let g = 0, i = X.length - 1; while (i - g > 1) { const m = (g + i) >> 1; if (X[m] >= x) i = m; else g = m; } const f = (x - X[i - 1]) / ((X[i] - X[i - 1]) || 1); return Y[i - 1] + f * (Y[i] - Y[i - 1]); };
+  const a = fr(tb, 0), z = fr(th, 0);
+  return { nom: a === z ? `${z} °C` : `${a} à ${z} °C`, mlH: E.at(-1) * 1000 / R.at(-1), naH: na / R.at(-1), bas: besoinsT(tb).mlH, haut: besoinsT(th).mlH,
+    eau: h => lire(R, E, h, ml / 1000), quand: L => lire(E, R, L, 1000 / (ml || 1)) };
 }
 function tempSortie() { const v = $('temp').value; return v === '' ? 15 : +v; }
 function condTemp(T) { return T < 10 ? 'froid' : T < 20 ? 'tempere' : 'chaud'; }
