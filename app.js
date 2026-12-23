@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '4.3';
+const VERSION = '4.4';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -255,6 +255,13 @@ if (S().init && !S().v399) {
 // 4.3 : carte bancaire et carte Vitale retirées une seule fois (nom exact : une ligne ajoutée ou renommée reste)
 if (S().init && !S().v43) {
   Store.set('liste', (S().liste || []).filter(i => !/^\s*carte (bancaire|vitale)\s*$/i.test(i.nom || ''))); Store.set('v43', true);
+}
+// 4.4 : la 1re version groupait tout sur une ligne ; il en reste le liquide et la pièce d'identité (coche gardée)
+const PAPIERS_V1 = /^\s*carte bancaire, liquide, identité, carte vitale\s*$/i;
+if (S().init && (S().liste || []).some(i => PAPIERS_V1.test(i.nom || ''))) {
+  const l = S().liste, coches = { ...S().coches }, garde = MODELE.filter(m => ['Un peu de liquide', 'Pièce d’identité'].includes(m.nom) && !l.some(i => i.id === m.id));
+  const neuve = l.flatMap(i => { if (!PAPIERS_V1.test(i.nom || '')) return [i]; const r = garde.splice(0).map(m => ({ ...m, cat: i.cat })); if (coches[i.id]) r.forEach(m => coches[m.id] = true); delete coches[i.id]; return r; });
+  Store.set('coches', coches); Store.set('liste', neuve);
 }
 $('ver').textContent = VERSION;
 
