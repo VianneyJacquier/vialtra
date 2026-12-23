@@ -112,6 +112,7 @@ try { const [de, a] = JSON.parse(localStorage.getItem('vialtra:enroute') || '[0,
 <div class="rcard"><div class="rch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg><b>Date et météo</b></div><div class="form">
 <label data-info="La plus chaude de la journée, vers 15 h. Avec « Au plus froid », l'appli calcule la température à chaque heure de ta sortie, puis l'eau et le sel.">Température prévue (°C)<input id="temp" type="number" inputmode="numeric" min="-25" max="50" step="1" value="15"><input id="c" type="hidden" value="tempere"></label>
 <label data-info="La température la plus basse prévue, souvent en fin de nuit. Elle décide des vêtements chauds de la checklist, et réduit l'eau et le sel aux heures fraîches. Laisse vide si elle est proche de la température prévue.">Au plus froid (°C)<input id="tmin" type="number" inputmode="numeric" min="-25" max="50" step="1" placeholder="ex. 4"></label>
+<p class="hint wide" id="tempeffet" hidden></p>
 <label>Date de la sortie<input id="sdate" type="date"></label>
 <label>Heure de départ<input id="cafdep" type="time" value="08:00"></label>
 <div class="wide nuitbox"><p id="tempsinfo"></p><p id="nuitinfo"></p><button type="button" class="ghost small" id="slieu">Soleil : utiliser ma position</button></div>
