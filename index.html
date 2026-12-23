@@ -13,6 +13,20 @@
 </head>
 <body>
 
+<!-- ===== Ouverture animée : une fois par lancement, un toucher pour passer ===== -->
+<div id="ouverture" aria-hidden="true">
+<svg viewBox="0 0 512 512"><defs><clipPath id="oclip"><path d="M0 0H512V196C430 184 350 206 256 200C170 194 90 184 0 206Z"/></clipPath></defs>
+<path class="oroute" pathLength="1" d="M118 150L236 402C352 372 268 292 372 150"/>
+<path class="ociel" d="M0 0H512V196C430 184 350 206 256 200C170 194 90 184 0 206Z"/>
+<g clip-path="url(#oclip)"><circle class="osoleil" cx="256" cy="194" r="92"/></g></svg>
+<b>Vialtra</b>
+<p>En route pour l'aventure</p>
+</div>
+<script>
+// Pas de nouvelle animation quand la page se recharge pendant l'utilisation (restauration, annulation…)
+try { if (sessionStorage.getItem('vialtra:ouvert')) document.getElementById('ouverture').remove(); else sessionStorage.setItem('vialtra:ouvert', '1'); } catch (e) {}
+</script>
+
 <!-- ===== Première ouverture ===== -->
 <section id="v-bienvenue" hidden>
 <header><div class="wrap">
@@ -296,5 +310,17 @@
 <div id="toast" hidden role="status"><span id="toastmsg"></span><button type="button" id="toastbtn">Annuler</button></div>
 
 <script src="app.js"></script>
+<script>
+// Script à part, après app.js : l'animation reste fluide, et l'écran s'efface même si app.js échoue
+(() => {
+  const o = document.getElementById('ouverture');
+  if (!o) return;
+  const fermer = () => { o.classList.add('fin'); setTimeout(() => o.remove(), 250); };
+  o.addEventListener('click', fermer, { once: true });
+  addEventListener('keydown', fermer, { once: true });
+  o.classList.add('go');
+  setTimeout(fermer, 1900);
+})();
+</script>
 </body>
 </html>
