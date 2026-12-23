@@ -1,5 +1,5 @@
 // Change ce numéro à chaque mise en ligne pour que les téléphones prennent la nouvelle version.
-const CACHE = 'vialtra-4.13';
+const CACHE = 'vialtra-4.14';
 const FICHIERS = ['./', 'index.html', 'style.css', 'app.js', 'leaflet/leaflet.js', 'leaflet/leaflet.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 
 self.addEventListener('install', e => {

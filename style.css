@@ -675,3 +675,6 @@ a.tel{display:inline-block;padding:6px 0;font-weight:600;font-size:15px}
 .cfleche svg{display:block;width:22px;height:22px}.cfleche path{fill:#0b3b91;stroke:#fff;stroke-width:1.5;stroke-linejoin:round}
 #carte .leaflet-trace-pane,#carte .leaflet-fleches-pane{pointer-events:none}
 #carte .leaflet-popup-content a,.dodo a{white-space:nowrap}
+/* 4.14 : repas toutes les 3 h, dormir à partir de minuit */
+.cpt.c-repas{fill:#ef5da8}.cleg .c-repas{background:#ef5da8}
+.autres{margin-top:10px}.autres>summary{cursor:pointer;padding:10px 0;color:var(--muted);font-size:15px}

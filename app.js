@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '4.13';
+const VERSION = '4.14';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -636,7 +636,7 @@ function renderAccueil() {
   if (att) $('tuiles').insertAdjacentHTML('afterbegin', `<a class="vignette avig vide" href="#sortie" data-bilan="${att.id}"><b><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg></i>Bilan de ta sortie</b><span>${dCourt(att.date)} · ${fr(att.km, 0)} km</span></a>`);
 }
 /* 3.88 : Pauses fusionnée dans Ravito. Le plan (siestes et restos compris) est en tête ;
-   où dormir, où manger assis et l'export GPS sont des vignettes repliées dessous. */
+   où manger et l'export GPS sont des vignettes repliées dessous. */
 function renderArrets() {
   majCarte();
   renderExport(); renderOsm();
@@ -644,9 +644,8 @@ function renderArrets() {
   $('arsans').hidden = !!sortie.gpx?.pts || !chrono() || manquesPlan().length > 0; // l'alerte le dit déjà
   $('ajbox').hidden = !chrono();
   $('arverif').hidden = !nb('eau') && !nb('commerce') && !nb('cim');
-  // les nuits dehors ont leur carte dans le plan : la liste complète ne sert que sans nuit
-  [['dodo', nb('dodo') && !nuitsDehors().length], ['resto', nb('resto')]].forEach(([k, oui]) => { const d = document.querySelector(`details[data-xsec="${k}"]`); d.hidden = !oui;
-    d.querySelector('summary span').textContent = pris(k) ? `${pris(k)} choisi${pris(k) > 1 ? 's' : ''}` : `${nb(k)} trouvé${nb(k) > 1 ? 's' : ''}`; });
+  { const d = document.querySelector('details[data-xsec="resto"]'), n = repasRoute().reduce((x, r) => x + r.lieux.length, 0); d.hidden = !$('osmresto').innerHTML || !sortie.gpx;
+    d.querySelector('summary span').textContent = [pris('resto') ? `${pris('resto')} choisi${pris('resto') > 1 ? 's' : ''}` : '', n ? `${n} proposé${n > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · '); }
   const g = $('gpxexp'); if (!g.hidden) g.querySelector('summary span').textContent = 'Trace + arrêts';
 }
 /* ---------- Mode jour / nuit : Auto (thème du téléphone, sinon soleil à ta position) → Jour → Nuit ---------- */
@@ -795,7 +794,7 @@ function ouvertA(oh, d) {
   if (!oh) return null; const s = oh.trim(); if (s === '24/7') return true;
   const jour = d.getDay(), min = d.getHours() * 60 + d.getMinutes(); let vu = false, res = null;
   const ferie = FERIES.includes(`${d.getMonth() + 1}-${d.getDate()}`);
-  for (const regle of s.split(';').map(x => x.trim()).filter(Boolean)) {
+  for (const regle of s.split(';').map(x => x.trim().replace(/^(PH|SH),\s*(?=[MTWFS][a-z])/, '').replace(/,\s*(PH|SH)\b/g, '')).filter(Boolean)) {
     if (/^(PH|SH)\b/.test(regle)) { if (ferie && /^PH\s+(off|closed)$/i.test(regle)) return false; continue; } // 3.98 : règle des jours fériés, fréquente en France
     const m = regle.match(/^((?:(?:Mo|Tu|We|Th|Fr|Sa|Su)(?:-(?:Mo|Tu|We|Th|Fr|Sa|Su))?,?)+)\s+(.+)$/) || regle.match(/^()(\d.+)$/);
     if (!m) return null;
@@ -1074,9 +1073,9 @@ function renderPlan(pr, b, prof, C, p, pris, sale, gH) {
   { const pf = { ...PROFIL_DEFAUT, ...S().profil }, c = chrono();
     siestesPlacees().forEach(s => { const m = s.min ?? (+pf.sieste || 0), o = (sortie.osm?.points || []).find(x => x.type === 'dodo' && x.ok && Math.abs(x.km - s.km) < 3);
       etapes.push({ titre: `Km ${fr(s.km, 0)} · ${m >= 60 ? 'Dormir' : 'Sieste'}`, meta: heureA(s.h) + (o ? ' · ' + esc(o.nom) : ''), resume: m >= 60 ? hm(m / 60) : `${fr(m, 0)} min`, lignes: [], sommeil: s.i, lieu: o, t: s.h + 0.01 }); });
-    // une carte par nuit dehors où rien n'est prévu pour dormir
-    if (sortie.osm?.points?.length && c) nuitsDehors().forEach((n, i) => { if (siestesPlacees().some(s => s.h > n.de - 3 && s.h < n.a + 1)) return;
-      const L = dodosNuit(n), d = new Date(debutSortie().getTime() + n.de * 3600e3); etapes.push({ nuit: L, titre: `Où dormir ${d.toLocaleDateString('fr-FR', { weekday: 'long' })} ?`, meta: `Nuit à partir de ${heureA(n.de)}, vers le km ${fr(c.kA(n.de), 0)}`, resume: L.length ? `${L.length} lieu${L.length > 1 ? 'x' : ''}` : 'Rien trouvé', lignes: [], t: n.de + 0.02 }); });
+    // une carte par nuit où dormir a un sens, si rien n'y est prévu
+    if (sortie.osm?.points?.length && c) couchers().forEach(n => {
+      const D = dodosNuit(n), d = new Date(debutSortie().getTime() + n.veille * 3600e3); etapes.push({ nuit: D.choix, autres: D.autres, titre: `Où dormir la nuit de ${d.toLocaleDateString('fr-FR', { weekday: 'long' })} ?`, meta: `À partir de ${heureA(n.cible)}, km ${fr(c.kA(n.cible), 0)}`, resume: D.choix.length ? `${D.choix.length} lieu${D.choix.length > 1 ? 'x' : ''}` : 'Rien trouvé', lignes: [], t: n.cible - 0.02 }); });
     const mil = etapes.splice(1).sort((x, y) => x.t - y.t); etapes.push(...mil); }
   const fin = pr.stops.at(-1);
   etapes.push({ titre: `Arrivée · km ${fr(fin.km, 0)}`, meta: heureA(fin.t), resume: '', lignes: [] });
@@ -1088,7 +1087,7 @@ function renderPlan(pr, b, prof, C, p, pris, sale, gH) {
     return `<div class="ract">${s.cand ? '<button type="button" class="small" data-act="garder">Garder</button>' : ''}${s.resto ? '' : `<button type="button" class="ghost small" data-act="changer" aria-expanded="${!!V}">Changer</button>`}<button type="button" class="ghost small" data-act="retirer">Retirer</button></div>` +
       (V ? `<div class="rvois">${V.map(v => ligneLieu(v, 'data-prendre')).join('') || '<p class="empty">Aucun autre lieu à moins de 25 km.</p>'}</div>` : ''); };
   el.innerHTML = etapes.map((e, i) => {
-    if (e.nuit) return `<details class="vignette rvig nuit" data-n="nuit${i}"${nuitOuverte === 'nuit' + i ? ' open' : ''}><summary><b>${e.titre}<small>${e.meta}</small></b><span>${e.resume}</span></summary>${e.nuit.length ? choixDodo() + e.nuit.map(ligneDodo).join('') : '<p class="empty">Rien trouvé près de ta position cette nuit-là.</p>'}</details>`;
+    if (e.nuit) return `<details class="vignette rvig nuit" data-n="nuit${i}"${nuitOuverte === 'nuit' + i ? ' open' : ''}><summary><b>${e.titre}<small>${e.meta}</small></b><span>${e.resume}</span></summary>${e.nuit.length ? choixDodo() + (e.nuit.some(o => !/^(Abri|Refuge|Camping)$/.test(o.quoi)) ? '<p class="hint">Tu arrives en pleine nuit : appelle dans la journée pour réserver et savoir comment entrer.</p>' : '') + e.nuit.map(ligneDodo).join('') + autresLieux(e.autres, 'data-dormir') : '<p class="empty">Rien trouvé près de ta position à ce moment-là.</p>'}</details>`;
     if (e.sommeil != null) return `<details class="vignette rvig" open><summary><b>${e.titre}<small>${e.meta}</small></b><span>${e.resume}</span></summary>${e.lieu ? `<p>${infosLieu(e.lieu).join('<br>')}</p>` : ''}<div class="ract"><button type="button" class="ghost small" data-sommeil="${e.sommeil}">Retirer</button></div></details>`;
     if (!e.lignes.length && !e.s) return `<div class="vignette rvig fin"><div class="rfin"><b>${e.titre}<small>${e.meta}</small></b></div></div>`;
     const id = e.s?.cle ? ` data-cle="${esc(e.s.cle)}"` : e.s?.man != null ? ` data-man="${e.s.man}"` : '';
@@ -1505,16 +1504,51 @@ const enHiver = () => [10, 11, 0, 1, 2].includes(debutSortie().getMonth());
 const lieuOsm = cle => (sortie.osm?.points || []).find(o => cleO(o) === cle);
 const horloge = k => heureA(tempsA(k), chrono()?.total || 0);
 const distTxt = e => e == null ? '' : e < 0.1 ? 'au bord de la route' : `à ${fr(Math.round(e * 20) * 50, 0)} m`;
-// Les nuits que tu passes dehors : assez longues, pas au départ, et finies avant l'arrivée
-const nuitsDehors = () => { const c = chrono(); return (calculNuit()?.periodes || []).filter(n => n.duree >= 3 && n.de >= 3 && n.a < c.total - 0.5); };
+/* 4.14 (Vianney : « on va pas dormir dès le kilomètre 0 », puis « dès la première nuit à partir de minuit ») : une proposition par nuit, 3 lieux, entre minuit et 5 h.
+   Jamais avant 8 h de course (départ le soir) ni quand l'arrivée est à moins de 3 h. */
+const DODO_MIN_H = 8, NB_LIEUX = 3;
+function couchers() {
+  const c = chrono(), R = [], d0 = debutSortie(); if (!c) return R;
+  for (let j = 1; ; j++) {
+    const minuit = (new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + j) - d0) / 3600e3, de = Math.max(minuit, DODO_MIN_H); if (de > c.total - 3) return R;
+    if (de <= minuit + 4 && !siestesPlacees().some(z => z.h > minuit - 3 && z.h < minuit + 6)) R.push({ cible: de, de, a: Math.max(minuit + 5, de + 2), veille: minuit - 12 });
+  }
+}
 function ligneDodo(o) {
   return `<div class="dodo"><span><b>km ${fr(o.km, 0)}</b> · ${esc(o.nom)}<br><small>${horloge(o.km)} · ${distTxt(o.ecart)}<br>${infosLieu(o).join('<br>')}</small></span><button type="button" class="ghost small" data-dormir="${esc(cleO(o))}">Dormir ici</button></div>`;
 }
 const choixDodo = () => { const h = +S().profil?.dodoH || 3; return `<div class="dodoh"><span class="lbl">Je dors</span><div class="segc">${[[0.5, '30 min'], [1.5, '1 h 30'], [3, '3 h'], [6, '6 h']].map(([v, t]) => `<button type="button" data-dodoh="${v}" aria-pressed="${h === v}">${t}</button>`).join('')}</div></div>`; };
-// Où dormir une nuit donnée : 4 lieux autour de l'endroit où tu seras 3 h après la tombée de la nuit (ou au milieu, si elle est courte)
+// Où dormir : les 3 lieux les plus proches de l'heure visée, puis les autres
 function dodosNuit(n) {
-  const cible = n.de + Math.min(3, n.duree / 2), ec = o => Math.abs(tempsA(o.km) - cible);
-  return (sortie.osm?.points || []).filter(o => o.type === 'dodo' && !o.ok).filter(o => { const t = tempsA(o.km); return t >= n.de - 1.5 && t <= n.a; }).sort((x, y) => ec(x) - ec(y)).slice(0, 4).sort((x, y) => x.km - y.km);
+  const L = (sortie.osm?.points || []).filter(o => o.type === 'dodo' && !o.ok).map(o => ({ o, t: tempsA(o.km) })).filter(x => x.t >= n.de && x.t <= n.a), pris = [];
+  // des genres différents : trois abris au même endroit ne sont pas un choix
+  const note = x => Math.abs(x.t - n.cible) + 0.3 * (x.o.ecart || 0) + 1.5 * pris.filter(y => y.quoi === x.o.quoi).length;
+  while (pris.length < NB_LIEUX && L.length) { L.sort((x, y) => note(x) - note(y)); pris.push(L.shift().o); }
+  const tri = X => X.sort((x, y) => x.km - y.km);
+  return { choix: tri(pris), autres: tri(L.map(x => x.o)) };
+}
+/* 4.14 (Vianney : « 3 lieux différents toutes les 3 heures de course ») : à 3 h, 6 h, 9 h… de course, 3 lieux au plus, ouverts au passage (ou horaires inconnus en journée).
+   On préfère : près de l'heure visée, sans détour, ouvert à coup sûr, un resto plutôt qu'un bar ou un magasin, des genres différents.
+   Rien d'ouvert (la nuit) : le dernier lieu avant et le premier après. Un repas déjà choisi à cette heure-là : plus de proposition. */
+const REPAS_H = 3;
+function repasRoute() {
+  const c = chrono(), P = sortie.osm?.points; if (!c || !P?.length) return [];
+  const plan = new Set(dernierCalc?.pr?.stops.map(x => x.cle)), choisis = P.filter(o => o.ok && (o.type === 'resto' || (o.type === 'commerce' && o.garde))).map(o => tempsA(o.km));
+  const L = P.filter(o => (o.type === 'resto' ? !o.ok : o.type === 'commerce' && o.ok && !o.garde && !douteux(o) && !plan.has(cleO(o)))).map(o => { const t = tempsA(o.km); return { o, t, v: ouvertPassage(o, t) }; }).filter(x => x.v !== false && x.t >= REPAS_H / 2);
+  const R = [], genre = o => o.type === 'commerce' ? o.quoi : o.offre || o.quoi, propre = o => o.nom.replace(/ \([^)]*\)$/, '');
+  for (let T = REPAS_H; T < c.total - 1; T += REPAS_H) {
+    if (choisis.some(t => Math.abs(t - T) <= REPAS_H / 2)) continue;
+    const pris = [], reste = L.filter(x => x.t > T - REPAS_H / 2 && x.t <= T + REPAS_H / 2), note = x => Math.abs(x.t - T) + (x.o.ecart || 0) + (x.v === null ? 0.5 : 0) + (x.o.type === 'commerce' ? 1 : 0) + (x.o.quoi === 'Café' && (!x.o.offre || /^(café|thé|bubble tea|jus|glaces)?(, )?(à emporter)?$/.test(x.o.offre)) ? 0.7 : 0) + (pris.some(y => genre(y.o) === genre(x.o)) ? 0.7 : 0) + (pris.some(y => propre(y.o) === propre(x.o)) ? 5 : 0);
+    while (pris.length < NB_LIEUX && reste.length) { reste.sort((x, y) => note(x) - note(y)); pris.push(reste.shift()); }
+    if (pris.length) R.push({ de: T, a: T, lieux: pris.map(x => x.o).sort((x, y) => x.km - y.km) });
+    else if (R.at(-1)?.vide && R.at(-1).a === T - REPAS_H) R.at(-1).a = T;
+    else R.push({ de: T, a: T, vide: true, lieux: [] });
+  }
+  const vus = new Set(R.flatMap(r => r.lieux.map(cleO)));
+  R.forEach(r => { if (!r.vide) return;
+    const avant = L.filter(x => x.t <= r.de - REPAS_H / 2).sort((x, y) => y.t - x.t)[0], apres = L.filter(x => x.t > r.a + REPAS_H / 2).sort((x, y) => x.t - y.t)[0];
+    r.avant = avant?.o; r.apres = apres?.o; r.lieux = [r.avant, r.apres].filter(o => o && !vus.has(cleO(o))); r.lieux.forEach(o => vus.add(cleO(o))); });
+  return R;
 }
 function renderOsm() {
   const g = sortie.gpx, box = $('osmbox'); renderEtatOsm();
@@ -1522,17 +1556,14 @@ function renderOsm() {
   const P = sortie.osm?.points;
   $('osmtitre').textContent = `Trace ${g.nom} · ${fr(g.km, 0)} km${g.dplus ? ` · ${fr(g.dplus, 0)} m D+` : ' · sans altitude'}`;
   $('osmlien').hidden = !P?.length;
-  const D = (P || []).filter(o => o.type === 'dodo');
-  $('osmdodo').innerHTML = D.length ? choixDodo() + D.map(ligneDodo).join('') : '';
-  const RS = (P || []).map((o, i) => ({ o, i })).filter(x => x.o.type === 'resto');
-  $('osmresto').innerHTML = RS.map(({ o, i }) => `<label class="check osm"><input type="checkbox" data-resto="${i}"${o.ok ? ' checked' : ''}> <span><b>km ${fr(o.km, 0)}</b> · ${esc(o.nom)}<br><small>${horloge(o.km)} · ${etatLieu(o)}<br>${infosLieu(o).join('<br>')}</small></span></label>`).join('');
+  const R = repasRoute(), vus = new Set(R.flatMap(r => r.lieux.map(cleO))), A = (P || []).filter(o => o.type === 'resto' && !o.ok && !vus.has(cleO(o)) && tempsA(o.km) >= REPAS_H / 2), tot = chrono()?.total || 0;
+  $('osmresto').innerHTML = R.map(r => `<h4>${r.vide ? `${r.a > r.de ? `De ${heureA(r.de - REPAS_H / 2, tot)} à ${heureA(Math.min(tot, r.a + REPAS_H / 2), tot)}` : `Vers ${heureA(r.de, tot)}`} : rien d'ouvert connu` : `Vers ${heureA(r.de, tot)}, km ${fr(chrono().kA(r.de), 0)}`}</h4>` +
+    (r.vide ? `<p class="hint">${[r.avant ? `Dernier ouvert avant : km ${fr(r.avant.km, 0)}.` : '', r.apres ? `Premier après : km ${fr(r.apres.km, 0)}.` : ''].filter(Boolean).join(' ')}</p>` : '') + r.lieux.map(o => ligneLieu(o, 'data-choisir')).join('')).join('') + autresLieux(A, 'data-choisir');
 }
+const autresLieux = (L, attr) => L.length ? `<details class="autres"><summary>${L.length > 1 ? `Les ${L.length} autres lieux` : 'Un autre lieu'}</summary>${L.map(o => attr === 'data-dormir' ? ligneDodo(o) : ligneLieu(o, attr)).join('')}</details>` : '';
 const etatLieu = o => { if (o.type === 'cim') return 'eau probable'; if (o.type === 'eau') return enHiver() ? 'souvent coupé en hiver' : ''; if (douteux(o)) return 'boutique à vérifier'; const v = ouvertPassage(o, tempsA(o.km)); return v === true ? 'ouvert' : v === false ? (o.oh ? 'fermé à ton passage' : 'sans doute fermé (nuit)') : 'horaires à vérifier'; };
 document.addEventListener('click', e => { const b = e.target.closest?.('.osmgo, [data-cherche]'); if (b) chercherOsm(b.dataset.cherche ? +b.dataset.cherche : null); });
-document.addEventListener('change', e => {
-  const i = e.target.dataset?.resto; if (i == null) return;
-  sortie.osm.points[+i].ok = e.target.checked; majArrets();
-});
+$('osmresto').addEventListener('click', e => { const c = e.target.dataset?.choisir; if (c) choisirLieu(c); });
 document.addEventListener('click', e => { const v = e.target.dataset?.dodoh; if (v == null) return; Store.set('profil', { ...S().profil, dodoH: +v }); renderArrets(); calc(); });
 
 /* ---------- 3.98 : choisir ses arrêts dans Ravito. Garder, changer (un lieu voisin) ou retirer ; ajout à la main en secours. ---------- */
@@ -1588,7 +1619,7 @@ function pointsCarte() {
   (sortie.osm?.points || []).filter(o => o.type === 'dodo' && o.ok).forEach(o => mettre(o, 'arret'));
   St.forEach(s => (s.manque || []).forEach(m => { const { avant, apres } = lieuxManque(s, m); [...avant, ...apres].forEach(o => mettre(o, 'choix')); }));
   const c = St.find(s => s.cle && s.cle === chgCle); if (c) voisins(c).forEach(o => mettre(o, 'change'));
-  if (sortie.osm?.points?.length) nuitsDehors().forEach(n => { if (!siestesPlacees().some(s => s.h > n.de - 3 && s.h < n.a + 1)) dodosNuit(n).forEach(o => mettre(o, 'dodo')); });
+  if (sortie.osm?.points?.length) { couchers().forEach(n => dodosNuit(n).choix.forEach(o => mettre(o, 'dodo'))); repasRoute().forEach(r => r.lieux.forEach(o => mettre(o, 'repas'))); }
   if (carteVue?.cle) mettre(lieuOsm(carteVue.cle), lieuOsm(carteVue.cle)?.type === 'dodo' ? 'dodo' : 'autre');
   return [...P.values()];
 }
@@ -1685,7 +1716,7 @@ function dormirIci(cle) {
   const o = lieuOsm(cle); if (!o) return; const undo = photoArrets(), h = +S().profil?.dodoH || 3;
   o.ok = true; ecrireSiestes([...lireSiestes(), { km: o.km, min: h * 60 }]); majArrets(); toast(`${hm(h)} de sommeil au km ${fr(o.km, 0)}.`, undo);
 }
-$('osmdodo').addEventListener('click', e => { const c = e.target.dataset?.dormir; if (c) dormirIci(c); });
+
 const AJ_T = [['c', 'Magasin'], ['e', "Point d'eau"], ['s', 'Sieste']];
 function ouvrirAjout(x) {
   ajout = { t: 'c', ...x }; $('ajform').hidden = false; $('ajout').hidden = true; $('ajkm').value = x?.km ?? ''; $('ajmin').value = x?.min ?? ''; $('ajok').textContent = x?.man != null ? 'Enregistrer' : 'Ajouter'; majAjout();
@@ -2506,7 +2537,7 @@ function renderPtuiles() {
 }
 // Molette sur un champ numérique : on sort du champ plutôt que de changer la valeur par erreur
 addEventListener('wheel', e => { const a = document.activeElement; if (a?.type === 'number' && e.target === a) a.blur(); }, { passive: true });
-function syncSeg() { document.querySelectorAll('.segc').forEach(g => { const sel = g.previousElementSibling; g.querySelectorAll('button').forEach(b => { b.setAttribute('aria-pressed', b.dataset.v === sel.value); b.disabled = sel.disabled; }); }); }
+function syncSeg() { document.querySelectorAll('.segc').forEach(g => { const sel = g.previousElementSibling; if (sel?.tagName !== 'SELECT') return; g.querySelectorAll('button').forEach(b => { b.setAttribute('aria-pressed', b.dataset.v === sel.value); b.disabled = sel.disabled; }); }); }
 function renderAll() { if (migrerGarage() || migrerSud()) return; renderGarage(); renderShoes(); renderSud(); renderNav(); calc(); renderContenants(); renderChecklist(); renderNotes(); renderRefs(); renderHist(); renderVelo(); renderProfil(); syncSeg(); renderPtuiles(); if ($('v-' + vueCourante()).hidden) route(); else if (vueCourante() === 'accueil') renderAccueil(); }
 Store.sub(renderAll);
 renderAll(); route(); finRestaurer();
