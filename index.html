@@ -94,10 +94,10 @@ try { const [de, a] = JSON.parse(localStorage.getItem('vialtra:enroute') || '[0,
 <details class="sortie vignette" id="sortie" data-bloc="sortie">
 <summary><b>Ma sortie</b><span id="sresume"></span></summary>
 <form id="sf" onsubmit="return false">
-<div class="rcard" style="margin-top:12px"><div class="rch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19c3 0 3-6 7-6s3 4 7 4"/><circle cx="4" cy="19" r="1.5"/><circle cx="19" cy="7" r="2"/><path d="M19 9v4"/></svg><b>Trace GPX</b></div><div class="form">
+<div class="rcard" id="gpxcarte" style="margin-top:12px"><div class="rch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19c3 0 3-6 7-6s3 4 7 4"/><circle cx="4" cy="19" r="1.5"/><circle cx="19" cy="7" r="2"/><path d="M19 9v4"/></svg><b>Trace GPX</b></div><div class="form">
 <label class="wide filebox"><input id="gpx" type="file" accept=".gpx,application/gpx+xml"><span class="hint" id="gpxinfo">Remplit la distance et le dénivelé, puis cherche l'eau et les commerces près de la trace.</span></label>
 </div></div>
-<div id="osmbox" class="osmbox" hidden><p class="lbl" id="osmtitre"></p><p class="hint osmetat"></p><p class="hint" id="osmlien" hidden>Tes arrêts sont proposés dans <a href="#calcul">Ravito</a>.</p><div class="row"><button type="button" class="ghost small osmgo">Chercher</button><button type="button" class="ghost small" id="osmoubli">Retirer la trace</button></div></div>
+<div id="osmbox" class="osmbox" hidden><p class="lbl" id="osmtitre"></p><p class="hint osmetat"></p><p class="hint" id="osmlien" hidden>Tes arrêts sont proposés dans <a href="#calcul">Ravito</a>.</p><div class="row"><button type="button" class="ghost small" id="gpxnouv">Nouvelle trace</button><button type="button" class="ghost small osmgo">Chercher</button><button type="button" class="ghost small" id="osmoubli">Retirer la trace</button></div></div>
 <div class="rcard"><div class="rch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19c3 0 3-6 7-6s3 4 7 4"/><circle cx="4" cy="19" r="1.5"/><circle cx="19" cy="7" r="2"/><path d="M19 9v4"/></svg><b>Parcours</b></div><div class="form">
 <label class="wide" id="svelobox" hidden>Vélo pour cette sortie<select id="svelo" class="choixvelo"></select></label>
 <label>Distance (km)<input id="km" type="number" inputmode="decimal" min="1" value="200"></label>
