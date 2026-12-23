@@ -663,3 +663,12 @@ details.rvig.propose{border-style:dashed}
 /* 4.5 : proposition de sel dans « En roulant » */
 .rsel{align-items:center}.rsel span{flex:1 1 100%}.ract.rsel button{max-width:none}
 a.tel{display:inline-block;padding:6px 0;font-weight:600;font-size:15px}
+/* 4.9 : carte de Ravito */
+#cartebox{scroll-margin-top:64px}#carte{height:min(60vh,420px);border-radius:12px;background:var(--soft);z-index:0;isolation:isolate}
+.ctrace{stroke:#1f6feb;stroke-width:4;stroke-opacity:.85;fill:none}
+.cpt{stroke:#0E1A1F;stroke-width:2;fill-opacity:1}.cpt.c-arret{fill:#7bc62d}.cpt.c-choix,.cpt.c-change,.cpt.c-autre{fill:#ff9f1c}.cpt.c-dodo{fill:#9b7bea}
+.csec{width:max-content!important;height:auto!important;transform-origin:0 0;padding:2px 8px;border-radius:10px;background:#c5311a;color:#fff;font:700 13px/1.4 system-ui,sans-serif}
+.cleg{margin:8px 0 4px;font-size:13px;color:var(--muted)}.cleg i{display:inline-block;width:12px;height:12px;border-radius:50%;border:1px solid #0E1A1F;margin:0 5px 0 10px;vertical-align:-1px}.cleg i:first-child{margin-left:0}
+.cleg .c-arret{background:#7bc62d}.cleg .c-choix{background:#ff9f1c}.cleg .c-dodo{background:#9b7bea}
+#carte .leaflet-popup-content{font:14px/1.5 system-ui,sans-serif;color:#10201c}#carte .leaflet-popup-content a{color:#2c5f00}#carte .leaflet-popup-content button{margin-top:8px;background:#c8f169;color:#0E1A1F;border:0}
+#rplan button.lien,.xvig button.lien{color:var(--key);padding:6px 0;font-weight:inherit}.vcarte{margin:10px 0 4px}
