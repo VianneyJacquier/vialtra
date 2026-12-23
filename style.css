@@ -672,3 +672,6 @@ a.tel{display:inline-block;padding:6px 0;font-weight:600;font-size:15px}
 .cleg .c-arret{background:#7bc62d}.cleg .c-choix{background:#ff9f1c}.cleg .c-dodo{background:#9b7bea}
 #carte .leaflet-popup-content{font:14px/1.5 system-ui,sans-serif;color:#10201c}#carte .leaflet-popup-content a{color:#2c5f00}#carte .leaflet-popup-content button{margin-top:8px;background:#c8f169;color:#0E1A1F;border:0}
 #rplan button.lien,.xvig button.lien{color:var(--key);padding:6px 0;font-weight:inherit}.vcarte{margin:10px 0 4px}
+.cfleche svg{display:block;width:22px;height:22px}.cfleche path{fill:#0b3b91;stroke:#fff;stroke-width:1.5;stroke-linejoin:round}
+#carte .leaflet-trace-pane,#carte .leaflet-fleches-pane{pointer-events:none}
+#carte .leaflet-popup-content a,.dodo a{white-space:nowrap}
