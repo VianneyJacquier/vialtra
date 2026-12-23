@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '4.11';
+const VERSION = '4.12';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -1360,6 +1360,19 @@ function requeteOsm(pts) {
   const poly = pts.map(p => `${p[0]},${p[1]}`).join(','), a = `(around:1000,${poly})`, r = `(around:500,${poly})`, b = `(around:1500,${poly})`; // 4.8 (Vianney) : eau et commerces à 1 km au plus de la trace ; restos 500 m ; dormir 1,5 km
   return `[out:json][timeout:35];(nwr["amenity"~"^(drinking_water|water_point|grave_yard|fuel)$"]${a};nwr["amenity"~"^(restaurant|fast_food|cafe|bar|shelter)$"]${r};nwr["man_made"="water_tap"]${a};nwr["amenity"="fountain"]["drinking_water"="yes"]${a};nwr["landuse"="cemetery"]${a};nwr["shop"~"^(convenience|supermarket|bakery|general)$"]${a};nwr["tourism"~"^(hotel|motel|guest_house|hostel|chalet|apartment|camp_site|alpine_hut|wilderness_hut)$"]${b};);out center tags;`;
 }
+/* 4.11 (Vianney : « qu'est-ce qu'il propose en alimentaire ou en hébergement ») : ce que le lieu déclare dans OpenStreetMap. Un mot inconnu n'est pas affiché. */
+const CUISINES = { french: 'cuisine française', pizza: 'pizza', italian_pizza: 'pizza', kebab: 'kebab', burger: 'burgers', italian: 'italien', crepe: 'crêpes', pancake: 'crêpes', savory_pancakes: 'galettes', japanese: 'japonais', sushi: 'sushi', coffee_shop: 'café', sandwich: 'sandwichs', asian: 'asiatique', thai: 'thaï', chinese: 'chinois', vietnamese: 'vietnamien', korean: 'coréen', indian: 'indien', turkish: 'turc', regional: 'cuisine régionale', local: 'cuisine locale', breton: 'breton', tacos: 'tacos', french_tacos: 'tacos', mexican: 'mexicain', 'tex-mex': 'tex-mex', portuguese: 'portugais', spanish: 'espagnol', tapas: 'tapas', greek: 'grec', lebanese: 'libanais', moroccan: 'marocain', couscous: 'couscous', african: 'africain', caribbean: 'antillais', american: 'américain', mediterranean: 'méditerranéen', brasserie: 'brasserie', bistro: 'bistrot', chicken: 'poulet', seafood: 'fruits de mer', fish: 'poisson', steak_house: 'grillades', barbecue: 'grillades', grill: 'grillades', friture: 'fritures', fried_food: 'fritures', fries: 'frites', salad: 'salades', soup: 'soupes', pasta: 'pâtes', noodle: 'nouilles', poke: 'poké', hotdog: 'hot-dogs', bagel: 'bagels', breakfast: 'petit-déjeuner', brunch: 'brunch', tea: 'thé', juice: 'jus', bubble_tea: 'bubble tea', dessert: 'desserts', cake: 'gâteaux', ice_cream: 'glaces' };
+function offreOsm(t, type) {
+  const L = [], n = v => /^[1-9]\d*$/.test(v || '') ? +v : 0, pl = (x, m) => `${x} ${m}${x > 1 ? 's' : ''}`;
+  if (type === 'dodo') {
+    if (n(t.stars)) L.push(pl(n(t.stars), 'étoile')); if (n(t.rooms)) L.push(pl(n(t.rooms), 'chambre'));
+    if (t.breakfast === 'yes') L.push('petit-déjeuner'); if (/^(yes|hot)$/.test(t.shower || '')) L.push('douche'); if (t.tents === 'yes') L.push('tentes acceptées'); if (t.tents === 'no') L.push('pas de tentes');
+    if (t.reservation === 'required') L.push('réservation obligatoire'); if (t.reservation === 'members_only') L.push('réservé aux membres');
+  }
+  if (type !== 'eau' && type !== 'cim') (t.cuisine || '').split(/[;,]/).forEach(c => { c = c.trim().toLowerCase(); if (Object.hasOwn(CUISINES, c)) L.push(CUISINES[c]); });
+  if (type === 'resto' && /^(yes|only)$/.test(t.takeaway || '')) L.push(t.takeaway === 'only' ? 'à emporter seulement' : 'à emporter');
+  return [...new Set(L)].slice(0, 5).join(', ');
+}
 // Lieux d'une réponse, placés sur la ligne [lat, lon, km]. Si la route repasse au même endroit plus tard (aller-retour), le lieu compte aux deux passages.
 function lireOsm(data, ligne) {
   const res = [];
@@ -1373,7 +1386,7 @@ function lireOsm(data, ligne) {
       if (p && km - p.fin < 5) { p.fin = km; if (d < p.d) { p.d = d; p.km = km; } } else passages.push({ d, km, fin: km });
     }
     const oh = (t.opening_hours || '').trim(), dmin = Math.min(...passages.map(p => p.d));
-    passages.filter(p => p.d < dmin + 0.3).forEach(p => res.push({ id: el.type[0] + el.id, lat: +lat.toFixed(6), lon: +lon.toFixed(6), km: Math.round(p.km * 10) / 10, type: ty[0], quoi: ty[2], nom: t.name || t.brand ? `${t.name || t.brand} (${ty[2].toLowerCase()})` : ty[2], oh, h24: oh === '24/7', ...(t.amenity === 'fuel' && /convenience|kiosk|yes|general|supermarket/.test(t.shop || '') ? { boutique: true } : {}), ok: ty[0] !== 'dodo' && ty[0] !== 'resto', ecart: Math.round(p.d * 100) / 100, tel: t.phone || t['contact:phone'] || '', web: t.website || t['contact:website'] || '' }));
+    passages.filter(p => p.d < dmin + 0.3).forEach(p => res.push({ id: el.type[0] + el.id, lat: +lat.toFixed(6), lon: +lon.toFixed(6), km: Math.round(p.km * 10) / 10, type: ty[0], quoi: ty[2], nom: t.name || t.brand ? `${t.name || t.brand} (${ty[2].toLowerCase()})` : ty[2], oh, h24: oh === '24/7', ...(t.amenity === 'fuel' && /convenience|kiosk|yes|general|supermarket/.test(t.shop || '') ? { boutique: true } : {}), ok: ty[0] !== 'dodo' && ty[0] !== 'resto', ecart: Math.round(p.d * 100) / 100, tel: t.phone || t['contact:phone'] || '', web: t.website || t['contact:website'] || '', ...(offreOsm(t, ty[0]) ? { offre: offreOsm(t, ty[0]) } : {}), ...(t['website:menu'] ? { menu: t['website:menu'] } : {}) }));
   });
   return res;
 }
@@ -1529,7 +1542,7 @@ const HOR_MOTS = { Mo: 'lun', Tu: 'mar', We: 'mer', Th: 'jeu', Fr: 'ven', Sa: 's
 const horairesFr = oh => !oh ? '' : oh.trim() === '24/7' ? '24 h/24, 7 j/7' : oh.replace(/(\d\d?):(\d\d)/g, (_, h, m) => `${+h} h${m === '00' ? '' : ' ' + m}`).replace(/[A-Za-z]+/g, (w, i, t) => w === 'h' ? w : HOR_MOTS[w] ?? w).replace(/\s*-\s*/g, '–').replace(/\s*(;|\|\|)\s*/g, ' · ').replace(/,\s*/g, ', ').replace(/ · $/, '');
 // Téléphones à toucher pour appeler (plusieurs numéros possibles), et site
 const liensTel = o => (o.tel || '').split(/[;,\/]/).map(t => t.trim()).filter(t => t.replace(/\D/g, '').length >= 4).map(t => `<a class="tel" href="tel:${t.replace(/\(0\)/g, '').replace(/[^+\d]/g, '')}">${esc(t)}</a>`);
-const lienSite = o => o.web ? `<a href="${esc(/^https?:/i.test(o.web) ? o.web : 'https://' + o.web)}" target="_blank" rel="noopener">site</a>` : '';
+const lienWeb = (u, mot) => u ? `<a href="${esc(/^https?:/i.test(u) ? u : 'https://' + u)}" target="_blank" rel="noopener">${mot}</a>` : '', lienSite = o => [lienWeb(o.menu, 'menu'), lienWeb(o.web, 'site')].filter(Boolean).join(' · ');
 // Horaires, puis téléphone, site et carte ; rien quand la carte ne le dit pas
 /* 4.10 (Vianney : horaires et téléphone de Google) : Google interdit de garder ses infos dans l'appli, on ouvre donc sa fiche.
    Recherche du nom autour du lieu exact ; sans nom, de la sorte de lieu. Eau et cimetières : simple point. */
@@ -1537,7 +1550,7 @@ const parPoint = o => /^(eau|cim)$/.test(o.type) || o.nom === 'Abri';
 const adresseGoogle = o => parPoint(o) ? `https://www.google.com/maps/search/?api=1&query=${o.lat},${o.lon}`
   : `https://www.google.com/maps/search/${encodeURIComponent((o.nom.endsWith(` (${o.quoi.toLowerCase()})`) ? o.nom.slice(0, -o.quoi.length - 3) + (o.quoi === 'Station-service' ? ' station-service' : '') : o.quoi).replace(/[/]/g, ' '))}/@${o.lat},${o.lon},17z`;
 const lienGoogle = o => `<a href="${esc(adresseGoogle(o))}" target="_blank" rel="noopener">${parPoint(o) ? 'Google Maps' : 'Voir sur Google'}</a>`;
-const infosLieu = o => [o.oh ? esc(horairesFr(o.oh)) : '', [...liensTel(o), lienSite(o), /^(eau|cim)$/.test(o.type) ? '' : lienGoogle(o), lienCarte(o)].filter(Boolean).join(' · ')].filter(Boolean);
+const infosLieu = o => [esc(o.offre || ''), o.oh ? esc(horairesFr(o.oh)) : '', [...liensTel(o), lienSite(o), /^(eau|cim)$/.test(o.type) ? '' : lienGoogle(o), lienCarte(o)].filter(Boolean).join(' · ')].filter(Boolean);
 const ligneLieu = (o, attr, plus) => `<div class="dodo"><span><b>km ${fr(o.km, 0)}</b> · ${esc(o.nom)}<br><small>${[horloge(o.km), etatLieu(o), distTxt(o.ecart)].filter(Boolean).join(' · ')}${plus ? `<br>${plus}` : ''}<br>${infosLieu(o).join('<br>')}</small></span><button type="button" class="ghost small" ${attr}="${esc(cleO(o))}">Choisir</button></div>`;
 /* 4.8 (Vianney) : quand on est à sec, les vrais lieux de la route, dans les 10 km avant et après. Ceux d'avant d'abord ;
    rien dans les 10 km avant : on remonte jusqu'à l'arrêt précédent. Fermés au passage et pompes automatiques écartés. Au plus 2 par tranche de 3 km. */
@@ -1562,7 +1575,26 @@ function pointsCarte() {
   if (carteVue?.cle) mettre(lieuOsm(carteVue.cle), lieuOsm(carteVue.cle)?.type === 'dodo' ? 'dodo' : 'autre');
   return [...P.values()];
 }
-const bulle = ({ o, genre }) => `<b>km ${fr(o.km, 0)}</b> · ${esc(o.nom)}<br>${[horloge(o.km), etatLieu(o), distTxt(o.ecart)].filter(Boolean).join(' · ')}<br>${[o.oh ? esc(horairesFr(o.oh)) : '', [...liensTel(o), lienSite(o), lienGoogle(o)].filter(Boolean).join(' · ')].filter(Boolean).join('<br>')}${genre === 'arret' ? '' : `<br><button type="button" class="small" ${genre === 'dodo' ? 'data-dormir' : genre === 'change' ? 'data-prendre' : 'data-choisir'}="${esc(cleO(o))}">${genre === 'dodo' ? 'Dormir ici' : 'Choisir'}</button>`}`;
+const bulle = ({ o, genre }) => `<b>km ${fr(o.km, 0)}</b> · ${esc(o.nom)}<br>${[horloge(o.km), etatLieu(o), distTxt(o.ecart)].filter(Boolean).join(' · ')}<br>${[esc(o.offre || ''), o.oh ? esc(horairesFr(o.oh)) : '', [...liensTel(o), lienSite(o), lienGoogle(o)].filter(Boolean).join(' · ')].filter(Boolean).join('<br>')}${genre === 'arret' ? '' : `<br><button type="button" class="small" ${genre === 'dodo' ? 'data-dormir' : genre === 'change' ? 'data-prendre' : 'data-choisir'}="${esc(cleO(o))}">${genre === 'dodo' ? 'Dormir ici' : 'Choisir'}</button>`}`;
+/* 4.11 (Vianney) : le sens du parcours. Une flèche tous les 90 pixels de trace, donc autant à tous les zooms, recalculées après chaque déplacement.
+   Sur un aller-retour, chaque sens a ses flèches à droite de la trace, comme on roule. */
+function majFleches() {
+  if (!carte?.fleches || !carteLigne) return;
+  const PAS = 90, z = carte.getZoom(), l = carteLigne.l, vue = carte.getPixelBounds(), F = [], marge = 20; carte.fleches.clearLayers();
+  if (carteLigne.z !== z) { let c = 0, a = null; carteLigne.z = z; carteLigne.px = l.map(p => { const q = carte.project(p, z); if (a) c += Math.hypot(q.x - a.x, q.y - a.y); a = q; return { x: q.x, y: q.y, c }; }); }
+  const P = carteLigne.px, fin = P.at(-1).c; let i = 1;
+  const en = (c, k) => { while (k < P.length - 1 && P[k].c < c) k++; while (k > 1 && P[k - 1].c > c) k--; const A = P[k - 1], B = P[k], f = B.c > A.c ? Math.min(1, Math.max(0, (c - A.c) / (B.c - A.c))) : 0; return { x: A.x + f * (B.x - A.x), y: A.y + f * (B.y - A.y), k }; };
+  for (let c = Math.min(PAS / 2, fin / 2); c < fin; c += PAS) {
+    const p = en(c, i); i = p.k; if (p.x < vue.min.x - marge || p.x > vue.max.x + marge || p.y < vue.min.y - marge || p.y > vue.max.y + marge) continue;
+    const a = en(c - 8, i), b = en(c + 8, i), n = Math.hypot(b.x - a.x, b.y - a.y); if (n < 4) continue; // demi-tour ou lacets serrés : pas de sens lisible
+    F.push({ x: p.x, y: p.y, c, u: (b.x - a.x) / n, v: (b.y - a.y) / n });
+  }
+  F.forEach(f => {
+    // l'autre sens passe-t-il au même endroit ?
+    const retour = F.some(g => { const dx = g.x - f.x, dy = g.y - f.y; return Math.abs(g.c - f.c) > PAS / 2 && f.u * g.u + f.v * g.v < -0.7 && Math.abs(dx * f.v - dy * f.u) < 14 && Math.abs(dx * f.u + dy * f.v) <= PAS; }), k = retour ? 13 : 0;
+    L.marker(carte.unproject([f.x - f.v * k, f.y + f.u * k], z), { pane: 'fleches', interactive: false, keyboard: false, icon: L.divIcon({ className: 'cfleche', iconSize: [22, 22], html: `<svg viewBox="-9 -9 18 18" style="transform:rotate(${Math.round(Math.atan2(f.v, f.u) * 180 / Math.PI)}deg)"><path d="M-5-6 7 0-5 6-2 0z"/></svg>` }) }).addTo(carte.fleches);
+  });
+}
 async function majCarte() {
   const d = $('cartebox'), g = sortie.gpx; d.hidden = !g?.pts;
   if (d.hidden || !d.open) return;
@@ -1572,10 +1604,10 @@ async function majCarte() {
   if (!carte) {
     $('carte').textContent = ''; carte = L.map('carte', { zoomControl: false }); carte.attributionControl.setPrefix(false); L.control.zoom({ position: 'bottomleft', zoomInTitle: 'Zoomer', zoomOutTitle: 'Dézoomer' }).addTo(carte);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(carte);
-    carte.fitBounds(carteLigne.l); carte.couche = L.layerGroup().addTo(carte);
+    carte.fitBounds(carteLigne.l); carte.createPane('trace').style.zIndex = 380; carte.createPane('fleches').style.zIndex = 390; carte.couche = L.layerGroup().addTo(carte); carte.fleches = L.layerGroup().addTo(carte); carte.on('moveend', majFleches);
   }
   carte.invalidateSize(); const ouverte = carte.ouverte; carte.couche.clearLayers();
-  L.polyline(carteLigne.l, { className: 'ctrace', interactive: false }).addTo(carte.couche);
+  L.polyline(carteLigne.l, { className: 'ctrace', pane: 'trace', interactive: false }).addTo(carte.couche);
   (dernierCalc?.pr?.stops || []).flatMap(s => s.manque || []).forEach(m => { const p = posA(g, m.sec); L.marker([p.lat, p.lon], { icon: L.divIcon({ className: 'csec', html: m.eau ? 'à sec' : 'à court', iconSize: null }), interactive: false }).addTo(carte.couche); });
   const M = new Map(); pointsCarte().forEach(x => { const k = cleO(x.o), c = L.circleMarker([x.o.lat, x.o.lon], { radius: 10, className: 'cpt c-' + x.genre }).bindPopup(() => bulle(x), { maxWidth: 260 }).addTo(carte.couche); c.on('popupopen', () => carte.ouverte = k); c.on('popupclose', () => { if (carte.ouverte === k) carte.ouverte = null; }); M.set(k, c); });
   const v = carteVue; carteVue = null;
@@ -1583,6 +1615,7 @@ async function majCarte() {
   else if (v?.pts?.length) carte.fitBounds(v.pts, { padding: [40, 40], maxZoom: 14, animate: false });
   else if (v?.cle && M.has(v.cle)) { const c = M.get(v.cle); carte.setView(c.getLatLng(), 14, { animate: false }); c.openPopup(); }
   else if (ouverte && M.has(ouverte)) M.get(ouverte).openPopup();
+  majFleches();
 }
 function voirCarte(v) { carteVue = v; const d = $('cartebox'); if (d.open) majCarte(); else d.open = true; d.scrollIntoView({ block: 'start' }); }
 $('cartebox').addEventListener('toggle', () => majCarte());
