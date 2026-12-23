@@ -23,8 +23,8 @@
 <p>En route pour l'aventure</p>
 </div>
 <script>
-// Pas de nouvelle animation quand la page se recharge pendant l'utilisation (restauration, annulation…)
-try { if (sessionStorage.getItem('vialtra:ouvert')) document.getElementById('ouverture').remove(); else sessionStorage.setItem('vialtra:ouvert', '1'); } catch (e) {}
+// Pas d'animation pendant une sortie (période notée par app.js), ni quand la page se recharge pendant l'utilisation
+try { const [de, a] = JSON.parse(localStorage.getItem('vialtra:enroute') || '[0,0]'), t = Date.now(); if ((t >= de && t <= a) || sessionStorage.getItem('vialtra:ouvert')) document.getElementById('ouverture').remove(); else sessionStorage.setItem('vialtra:ouvert', '1'); } catch (e) {}
 </script>
 
 <!-- ===== Première ouverture ===== -->

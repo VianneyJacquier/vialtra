@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '4.0';
+const VERSION = '4.1';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -1231,11 +1231,17 @@ function chrono() {
   chronoMemo = { cle, r }; return r;
 }
 function tempsA(k) { return chrono()?.tA(k) ?? 0; }
+// 4.1 : de 24 h avant le départ à 24 h après l'arrivée estimée, période lue au lancement par index.html pour ne pas jouer l'animation
+function memoEnRoute(h) {
+  const dep = debutSortie().getTime(), de = dep - 864e5, a = dep + h * 3600e3 + 864e5;
+  try { if (h > 0) localStorage.setItem('vialtra:enroute', JSON.stringify([de, a])); else localStorage.removeItem('vialtra:enroute'); } catch (e) {}
+}
 function renderTemps(c) {
   // 3.84 (piste A) : résumé de la sortie en tête de Ma sortie, à la place de l'estimation en mini-tuiles
   const el = $('tempsinfo'); if (!el) return;
   const km = +$('km').value || 0;
-  if (!c || !km || !sortie.remplie) { el.innerHTML = `<div class="sres vide"><b>Commence par le parcours</b><span>Charge une trace GPX ou indique la distance : l'appli calcule l'heure d'arrivée.</span></div>`; return; }
+  const prete = !!(c && km && sortie.remplie); memoEnRoute(prete ? c.total : 0);
+  if (!prete) { el.innerHTML = `<div class="sres vide"><b>Commence par le parcours</b><span>Charge une trace GPX ou indique la distance : l'appli calcule l'heure d'arrivée.</span></div>`; return; }
   const deb = debutSortie(), fin = new Date(deb.getTime() + c.total * 3600e3), h2 = d => `${String(d.getHours()).padStart(2, '0')} h ${String(d.getMinutes()).padStart(2, '0')}`;
   const jour = d => d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' }), autreJour = fin.toDateString() !== deb.toDateString();
   const dp = +$('dplus').value || 0, t = $('temp').value, N = nuitDer, an = activite().nom;
