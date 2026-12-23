@@ -661,3 +661,6 @@ details.rvig.propose{border-style:dashed}
 @keyframes osoleil{to{transform:none}}
 @keyframes otexte{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.oroute{stroke-dashoffset:0}.osoleil{transform:none}#ouverture b,#ouverture p{opacity:1}#ouverture :is(b,p,.oroute,.osoleil){animation:none!important}}
+
+/* 4.5 : proposition de sel dans « En roulant » */
+.rsel{align-items:center}.rsel span{flex:1 1 100%}.ract.rsel button{max-width:none}

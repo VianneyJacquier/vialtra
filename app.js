@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '4.4';
+const VERSION = '4.5';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -85,6 +85,7 @@ const Moteur = (() => {
 /* ===== Valeurs de départ ===== */
 // contenu : plate (eau plate), elec (pastilles d'électrolytes, sodium compté), energ (boisson énergétique : g de glucides par contenant plein)
 const CONTENUS = { plate: 'Eau plate', elec: 'Pastilles (électrolytes)', energ: 'Boisson énergétique' };
+const nbPast = n => n % 1 ? (n > 1 ? Math.floor(n) : '') + '½' : String(n); // demi-pastilles : ½, 1½
 const typeCt = x => x.contenu || (x.sel ? 'elec' : 'plate');
 const CONTENANTS_DEFAUT = [{ id: 'c1', nom: 'Bidon', ml: 950, n: 2, sel: true }, { id: 'c2', nom: 'Poche à eau', ml: 2000, n: 1, sel: false }];
 const PROFIL_DEFAUT = { pmax: 20, caftype: 'gel100', prenom: '', transp: 'moyen', selv: 'parfois', pcy: '', pvel: '', typev: 'gravel', pneu: '', jint: 25, diam: 622, jante: 'crochet', carc: 'standard', glu: 60, mgp: 750, nomp: '', pb: 2, gp: 30, fermnuit: 'oui', cafnom: '', cafmg: 100, cafdebut: 6, cafint: 4, cafmax: 400, cafhab: 'non', lum_av: '', lum_ar: '', lum_fr: '', mind: 5, fat: 5, arrc: 15, arre: 5, sieste: 20 };
@@ -829,9 +830,12 @@ function planRavitos(km, ravs, p, cap, C, prof, pris = []) {
   const pieces = h => Math.ceil(h * C.glucidesH / p.gParPiece);
   // Où et quand on est à sec, avec x heures de roulage de réserve à partir de l'arrêt s ; « avant quoi » pour l'alerte
   const aSec = (s, x) => { const k = chP.kDeR(s.r + x); return `au km ${fr(k, 0)}, vers ${heureA(chP.tA(k))}`; }, avant = (j, quoi) => stops[j].type === 'arrivee' ? `avant l'arrivée (km ${fr(stops[j].km, 0)})` : `prochain ${quoi} au km ${fr(stops[j].km, 0)}`;
+  // où ajouter un arrêt : un peu avant d'être à sec, assez loin pour qu'un seul arrêt suffise quand c'est possible
+  const avantSec = (s, x, but) => { const sec = chP.kDeR(s.r + x), tot = Math.ceil(chP.kDeR(Math.max(s.r, but.r - x))); return Math.max(1, tot <= sec ? Math.max(tot, Math.floor(s.km + 0.9 * (sec - s.km))) : Math.floor(s.km + 0.9 * (sec - s.km))); };
+  const avantNuit = (s, k) => { let q = k; while (q > s.km + 1 && ouvertPassage({}, tempsA(q)) === false) q--; return q > s.km + 1 ? q : k; }; // un magasin ouvert, donc avant la nuit
   const alertes = [];
   stops.slice(0, -1).forEach((s, i) => {
-    if (s.eauDispo) { const j = suivant(i, 'eauDispo'), L = (stops[j].r - s.r) * prof.mlH / 1000; s.eau = { L: Math.min(L, cap), jusqua: stops[j], trop: L - cap }; if (L > cap + 0.05) (s.manque ||= []).push({ eau: true, a: stops[j].km, txt: `À sec d'eau ${aSec(s, cap / (prof.mlH / 1000))} : ${avant(j, "point d'eau")}.` }), alertes.push(`Entre ${s.nom} et ${stops[j].nom} (${fr(stops[j].km - s.km, 0)} km) : ${fr(L)} L à boire pour ${fr(cap)} L de capacité. Repère un point d'eau.`); }
+    if (s.eauDispo) { const j = suivant(i, 'eauDispo'), L = (stops[j].r - s.r) * prof.mlH / 1000; s.eau = { L: Math.min(L, cap), jusqua: stops[j], trop: L - cap }; if (L > cap + 0.05) (s.manque ||= []).push({ eau: true, ici: avantSec(s, cap / (prof.mlH / 1000), stops[j]), a: stops[j].km, txt: `À sec d'eau ${aSec(s, cap / (prof.mlH / 1000))} : ${avant(j, "point d'eau")}.` }), alertes.push(`Entre ${s.nom} et ${stops[j].nom} (${fr(stops[j].km - s.km, 0)} km) : ${fr(L)} L à boire pour ${fr(cap)} L de capacité. Repère un point d'eau.`); }
   });
   // 3.68 : tout part du départ tant que ça tient dans « Portions que je peux emporter » ;
   // sinon on n'achète en route que quand le stock ne suffit plus jusqu'au prochain commerce ouvert, et on refait le plein.
@@ -843,7 +847,7 @@ function planRavitos(km, ravs, p, cap, C, prof, pris = []) {
     const j = suivant(i, 'ouvert'), stock = Math.max(0, B - rate * s.r), besoin = rate * (stops[j].r - s.r);
     if (i === 0 || stock + 1e-9 < besoin) {
       const n = Math.max(0, Math.min(pmax, reste(s)) - Math.floor(stock));
-      if (besoin > pmax + 1) (s.manque ||= []).push({ a: stops[j].km, txt: `Plus rien à manger ${aSec(s, pmax / rate)} : ${avant(j, 'commerce')}.` }), alertes.push(`Entre ${s.nom} et ${stops[j].nom} (${fr(stops[j].km - s.km, 0)} km) : il faudrait ${Math.ceil(besoin)} portions, plus que les ${pmax} que tu peux emporter. Prévois un commerce de plus ou augmente ce réglage dans le Profil.`);
+      if (besoin > pmax + 1) (s.manque ||= []).push({ ici: avantNuit(s, avantSec(s, pmax / rate, stops[j])), a: stops[j].km, txt: `Plus rien à manger ${aSec(s, pmax / rate)} : ${avant(j, 'commerce')}.` }), alertes.push(`Entre ${s.nom} et ${stops[j].nom} (${fr(stops[j].km - s.km, 0)} km) : il faudrait ${Math.ceil(besoin)} portions, plus que les ${pmax} que tu peux emporter. Prévois un commerce de plus ou augmente ce réglage dans le Profil.`);
       if (n > 0 || i === 0) { B += n; s.manger = { n, jusqua: stops[j], km: stops[j].km - s.km }; maxCarry = Math.max(maxCarry, Math.floor(stock) + n); }
     }
   });
@@ -986,52 +990,72 @@ function calc() {
     const utiles = new Set(pr.stops.filter(s => s.cand && (s.remplir || s.manger?.n > 0)).map(s => s.cle)), vides = candUtiles.filter(x => !utiles.has(x.cle));
     if (vides.length) { vides.forEach(x => exclus.add(x.cle)); calc.exclus = exclus; calc.tour = (calc.tour || 0) + 1; try { calc(); } finally { calc.exclus = null; calc.tour = 0; } return; }
   }
+  if (!elecPris) b.pastilles = 0; // 4.5 : pas de contenant « Pastilles », donc pas de pastilles à emporter
   if (pr && elecPris) b.pastilles = pr.pastilles; // 3.71 : pastilles = pleins réellement faits (départ + recharges)
   if (pr) energ.forEach(e => e.doses = pr.doses[e.x.id] || 0);
-  renderPlan(pr, b, prof, C, p, pris);
-  const w = $('w'), sel = b.eauSaleeL / (b.h || 1) * 1000, resteH = prof.mlH - volE / (b.h || 1) * 1000;
-  if (b.h && b.pastilles && !elecPris) { w.textContent = `Aucun contenant « Pastilles » dans cette sortie : où mettre les ${b.pastilles} pastilles ? Si ta boisson énergétique contient déjà du sodium (regarde l'étiquette), tu peux en prendre moins. Sinon, passe un contenant en « Pastilles » dans Profil.`; w.hidden = false; }
-  else if (b.h && elecPris && b.pastilles * C.mgParPastille < 0.9 * b.h * prof.naH) { w.textContent = `Sodium un peu juste : tes contenants à pastilles apportent ${fr(b.pastilles * C.mgParPastille / b.h, 0)} mg par heure sur ${fr(prof.naH, 0)} conseillés. Mets une pastille de plus par plein, ou passe un contenant de plus en « Pastilles » (Profil > Contenants).`; w.hidden = false; }
-  else if (false) { w.textContent = `Tu n'as pas de contenant d'eau plate : ${fr(plate)} L de plus que l'eau salée comptée ici, à remplir sans pastilles.`; w.hidden = false; }
-  else w.hidden = true;
+  const sale = pr ? partSalee(pr, b, prof, C, pris) : null;
+  renderPlan(pr, b, prof, C, p, pris, sale, gHsolide);
   const caf = planCafeine(ch?.total || b.h);
-  dernierCalc = { b, gilet, C: { ...C }, caf, p, pr, pris, energ, ch };
+  dernierCalc = { b, sale, gilet, C: { ...C }, caf, p, pr, pris, energ, ch };
   $('hyp').innerHTML = [
     `Eau : ${fr(prof.mlH, 0)} ml par heure à ${prof.nom} (tableau de Mon profil).`,
-    `Sodium : ${fr(prof.naH, 0)} mg par heure, ${C.mgParPastille} mg par pastille, uniquement dans les bidons.`,
+    `Sodium : tu en perds environ ${fr(prof.naH, 0)} mg par heure. Le plan en remplace ${PART_NA * 100} %, soit ${fr(PART_NA * prof.naH, 0)} mg par heure : tout remplacer n'est pas nécessaire. Pastilles : ${fr(b.h ? b.pastilles * C.mgParPastille / b.h : 0, 0)} mg par heure (${C.mgParPastille} mg chacune)${sale?.n ? `, le reste avec ${sale.n} portion${sale.n > 1 ? 's' : ''} salée${sale.n > 1 ? 's' : ''} d'environ ${NA_SALE} mg` : ''}.`,
     `Glucides : ${C.glucidesH} g par heure, comptés en portions de ${fr(p.gParPiece, 0)} g (gel, barre, pâte de fruits…)${gBoisson ? `, moins ce qu'apporte la boisson énergétique (${fr(gBoisson / b.h, 0)} g/h, en supposant que tu bois chaque contenant au prorata de sa contenance)` : ''}.`,
     `Contenants pris : ${pris.map(x => `${x.n} × ${x.nom} de ${fr(x.ml, 0)} ml`).join(', ') || 'aucun'}, soit ${fr(cap)} L.`,
     `Temps : ${activite().fam === 'pied' ? ecrireAllure(p.vitesse) + ' min/km' : fr(p.vitesse, enVelo() ? 0 : 1) + ' km/h'} sur le plat ; ${{ velo: `100 m de montée = ${fr(+pf.mind || 5)} min de plus, la descente en rend 30 %`, pied: '100 m de D+ = 1 km de plat (km-effort), la descente ne rend rien', marche: 'règle de Naismith : 1 h de plus par 600 m de montée', ski: 'environ 350 m de montée à l\'heure' }[activite().fam]} ; vitesse sur le plat selon la durée prévue (Profil, Temps, et les bilans de tes sorties) ; eau et glucides comptés sur le temps de roulage seulement ; pauses ${fr(+pf.arrc || 0, 0)} min par commerce, ${fr(+pf.arre || 0, 0)} min par point d'eau, siestes de ${fr(+pf.sieste || 0, 0)} min. C'est une estimation.`,
     'Pastilles, bidons et gels arrondis au supérieur, par tronçon et au total : la somme des tronçons peut dépasser le total.'
   ].map(t => `<li>${esc(t)}</li>`).join('');
 }
+/* 4.5 (Vianney : « je ne sais pas ce que je dois prendre ou quoi modifier ») : le sodium n'est plus un avertissement mais une consigne.
+   On vise 60 % du sodium perdu, soit ~600 mg par litre bu (repère AIS : 500 à 700 mg/L en endurance), pas 100 %.
+   Les pastilles gardent la dose choisie ; ce qui manque vient de portions salées, prises parmi les portions déjà prévues.
+   Au-delà d'une portion salée sur deux, on propose de mettre des pastilles dans un contenant de plus. */
+const PART_NA = 0.6, NA_SALE = 500; // ~40 g de bretzels ou de crackers salés : ~30 g de glucides, ~500 mg de sodium
+function partSalee(pr, b, prof, C, pris) {
+  const manque = b.h >= 3 ? b.h * PART_NA * prof.naH - (pris.some(x => typeCt(x) === 'elec') ? pr.pastilles * C.mgParPastille : 0) : 0;
+  const veut = Math.max(0, Math.round(manque / NA_SALE)), n = Math.min(veut, Math.floor(b.pieces / 2));
+  // réparties entre le départ et les achats, au prorata des portions
+  const lots = pr.stops.filter(s => s.manger?.n > 0), tot = lots.reduce((t, s) => t + s.manger.n, 0); let vu = 0, mis = 0;
+  lots.forEach(s => { vu += s.manger.n; const k = Math.round(n * vu / tot) - mis; s.manger.sale = k; mis += k; });
+  const libres = pris.filter(x => typeCt(x) === 'plate').sort((x, y) => /poche/i.test(x.nom) - /poche/i.test(y.nom) || x.ml - y.ml);
+  return { n, ct: veut > n || n * 3 > b.pieces ? libres[0] || null : null };
+}
 /* 3.71 : Ravito = plan à lire de haut en bas, du départ à l'arrivée, ce qu'il faut faire à chaque étape */
 let nuitOuverte = null;
-function renderPlan(pr, b, prof, C, p, pris) {
+function renderPlan(pr, b, prof, C, p, pris, sale, gH) {
   const el = $('rplan'); if (!el) return;
   { const w = document.querySelector('#v-calcul main .wrap'), d = w?.querySelector('.hypd'); if (d && d.parentElement !== w) { const h = d.nextElementSibling; w.append(d); if (h?.matches('p.hint')) w.append(h); } }
   if (!pr) { el.innerHTML = '<p class="empty">Remplis d\'abord <a href="#sortie">Ma sortie</a>.</p>'; $('rtot').textContent = ''; return; }
-  const pp = x => ppCt(x), past = n => `${n} pastille${n > 1 ? 's' : ''}`;
-  const contenu = x => { const t = typeCt(x); return t === 'elec' ? `eau + ${past(pp(x))} par ${esc(x.nom.toLowerCase())}` : t === 'energ' ? `boisson énergétique${+x.g ? ` (${fr(+x.g, 0)} g)` : ''}` : 'eau plate'; };
+  const pp = x => ppCt(x), past = n => `${nbPast(n)} pastille${n > 1 ? 's' : ''}`;
+  const contenu = x => { const t = typeCt(x); return t === 'elec' ? `eau + ${past(pp(x))}${x.n > 1 ? ` par ${esc(x.nom.toLowerCase())}` : ''}` : t === 'energ' ? `boisson énergétique${+x.g ? ` (${fr(+x.g, 0)} g)` : ''}` : 'eau plate'; };
   const ct = x => `${x.n > 1 ? x.n + ' × ' : ''}${esc(x.nom)} ${fr(x.ml, 0)} ml`;
-  const por = n => `${n} portion${n > 1 ? 's' : ''} de ${fr(p.gParPiece, 0)} g`;
+  const por = n => `${n} portion${n > 1 ? 's' : ''} de ${fr(p.gParPiece, 0)} g`, dont = m => m.sale ? `, dont ${m.sale} salée${m.sale > 1 ? 's' : ''}` : '';
   const S0 = pr.stops[0], etapes = [];
   const remplis = f => { const g = new Map(); (f || []).forEach(({ x, v }) => { const e = g.get(x.id) || { x, pleins: 0, part: 0 }; if (v >= x.ml / 1000 - 0.05) e.pleins++; else e.part += v; g.set(x.id, e); });
-    return [...g.values()].map(({ x, pleins, part }) => [pleins ? `${pleins > 1 ? pleins + ' × ' : ''}${esc(x.nom)} ${fr(x.ml, 0)} ml : ${contenu(x)}` : '', part ? `${esc(x.nom)} ${fr(x.ml, 0)} ml : ${fr(part)} L seulement${typeCt(x) === 'elec' ? `, ${past(pp(x))}` : ''}` : ''].filter(Boolean).join(' ; ')); };
+    return [...g.values()].map(({ x, pleins, part }) => [pleins ? `${pleins > 1 ? pleins + ' × ' : ''}${esc(x.nom)} ${fr(x.ml, 0)} ml : ${contenu(x)}` : '', part ? `${esc(x.nom)} ${fr(x.ml, 0)} ml : ${fr(part)} L seulement${typeCt(x) === 'elec' ? `, ${past(pp(x))}` : ''}` : ''].filter(Boolean)).flat(); };
   const toutPlein = Math.abs((S0.litres || 0) - pris.reduce((t, x) => t + x.n * x.ml / 1000, 0)) < 0.05;
-  etapes.push({ titre: 'Emporte avec toi', meta: `départ ${heureA(0)}`, resume: toutPlein ? 'Tout plein' : `${fr(S0.litres || 0)} L`, lignes: [...remplis(S0.fill), S0.manger?.n ? `${por(S0.manger.n)} dans les poches` : ''].filter(Boolean) });
+  const dedans = (S0.fill || []).reduce((t, { x }) => t + (typeCt(x) === 'elec' ? pp(x) : 0), 0), reserve = pr.pastilles - dedans;
+  const dosesRes = pris.filter(x => typeCt(x) === 'energ').map(x => [x, (pr.doses[x.id] || 0) - (S0.fill || []).filter(f => f.x.id === x.id).length]).filter(d => d[1] > 0);
+  etapes.push({ titre: 'Emporte avec toi', meta: `départ ${heureA(0)}`, resume: toutPlein ? 'Tout plein' : `${fr(S0.litres || 0)} L`, lignes: [...remplis(S0.fill), reserve > 0 ? `${past(reserve)} en réserve, pour les recharges` : '', ...dosesRes.map(([x, n]) => `${n} dose${n > 1 ? 's' : ''} de boisson énergétique en réserve`), S0.manger?.n ? por(S0.manger.n) + dont(S0.manger) + (S0.manger.sale ? ' (bretzels, crackers)' : '') : ''].filter(Boolean) });
+  // le rythme, le même du départ à l'arrivée
+  const cad = min => min < 90 ? `${Math.max(5, Math.round(min / 5) * 5)} min` : hm(Math.round(min / 30) / 2), types = new Set(pris.map(typeCt));
+  etapes.push({ titre: 'En roulant', meta: `calculé pour ${prof.nom}`, resume: '', t: -1, lignes: [
+    `Bois à ta soif, environ ${fr(Math.round(prof.mlH / 50) * 50, 0)} ml par heure${types.size > 1 ? ', en alternant tes contenants' : ''}.`,
+    gH > 0 ? `Mange 1 portion toutes les ${cad(60 * p.gParPiece / gH)}${sale?.n > 1 ? `, une sur ${Math.max(2, Math.round(b.pieces / sale.n))} salée` : ''}.` : '',
+    sale?.n === 1 ? 'Prends la portion salée à mi-parcours.' : '',
+    S0.tient || ''].filter(Boolean), pastEn: sale?.ct });
   pr.stops.slice(1, -1).forEach(s => {
     const L = [], achat = s.manger?.n || 0;
     if (s.cand && !s.remplir && !achat) return; // 3.87 : lieu proposé, rien à y faire
     const o = s.cle ? lieuOsm(s.cle) : null, infos = o ? [o.nom.replace(/ \([^)]*\)$/, '') !== o.quoi ? esc(o.nom.replace(/ \([^)]*\)$/, '')) : '', etatLieu(o), distTxt(o.ecart)].filter(Boolean).join(' · ') : s.man != null && noms[Math.round(s.km)] ? esc(noms[Math.round(s.km)]) : '';
     if (s.ferme) L.push('Sans doute fermé à ton passage.');
-    if (s.remplir) L.push(`Remplis ${fr(s.litres)} L : ${remplis(s.fill).join(' ; ')}.`);
+    if (s.remplir) L.push(...remplis(s.fill));
     else if (s.eauDispo) L.push(`Pas besoin de remplir : il te reste environ ${fr(s.reste)} L.`);
-    if (achat) L.push(`Achète ${por(achat)}.`);
+    if (achat) L.push(`Achète ${por(achat)}${dont(s.manger)}.`);
     if (s.tient) L.push(s.tient);
     if (s.resto && !L.length) L.push(`Repas assis${s.nom ? ' : ' + esc(s.nom) : ''}.`);
     const type = o && o.type === 'commerce' ? o.quoi : s.resto ? 'Resto' : s.cim ? 'Cimetière' : s.type === 'eau' ? "Point d'eau" : s.ferme ? 'Commerce fermé' : 'Magasin';
-    etapes.push({ titre: `Km ${fr(s.km, 0)} · ${esc(type)}`, meta: heureA(s.t) + (infos ? ' · ' + infos : ''), s, o, resume: [s.remplir ? 'Remplir' : '', achat ? `${achat} portions` : ''].filter(Boolean).join(' + ') || (s.resto ? 'Repas' : 'Pause'), lignes: L, t: s.t });
+    etapes.push({ titre: `Km ${fr(s.km, 0)} · ${esc(type)}`, meta: heureA(s.t) + (infos ? ' · ' + infos : ''), s, o, resume: [s.remplir ? `Remplir ${fr(s.litres)} L` : '', achat ? `${achat} portions` : ''].filter(Boolean).join(' + ') || (s.resto ? 'Repas' : 'Pause'), lignes: L, t: s.t });
   });
   { const pf = { ...PROFIL_DEFAUT, ...S().profil }, c = chrono();
     siestesPlacees().forEach(s => { const m = s.min ?? (+pf.sieste || 0), o = (sortie.osm?.points || []).find(x => x.type === 'dodo' && x.ok && Math.abs(x.km - s.km) < 3);
@@ -1041,11 +1065,9 @@ function renderPlan(pr, b, prof, C, p, pris) {
       const L = dodosNuit(n), d = new Date(debutSortie().getTime() + n.de * 3600e3); etapes.push({ nuit: L, titre: `Où dormir ${d.toLocaleDateString('fr-FR', { weekday: 'long' })} ?`, meta: `Nuit à partir de ${heureA(n.de)}, vers le km ${fr(c.kA(n.de), 0)}`, resume: L.length ? `${L.length} lieu${L.length > 1 ? 'x' : ''}` : 'Rien trouvé', lignes: [], t: n.de + 0.02 }); });
     const mil = etapes.splice(1).sort((x, y) => x.t - y.t); etapes.push(...mil); }
   const fin = pr.stops.at(-1);
-  // sans arrêt, l'autonomie est dans « En route » ; sinon dans l'étape du départ
-  if (S0.tient) { if (pr.stops.slice(1, -1).some(s => s.remplir || s.manger?.n || s.resto)) etapes[0].lignes.push(S0.tient); else etapes.splice(1, 0, { titre: 'En route', meta: '', resume: '', lignes: [S0.tient] }); }
   etapes.push({ titre: `Arrivée · km ${fr(fin.km, 0)}`, meta: heureA(fin.t), resume: '', lignes: [] });
   const alerte = s => (s?.manque || []).map(m => { const z = (sortie.osm?.sans || []).some(([a, b]) => a < m.a - 0.01 && b > s.km + 0.01);
-    return `<div class="warn rmanque">${esc(m.txt)}${z ? `<button type="button" class="ghost small" data-leve="${s.km}|${m.a}">Proposer un arrêt</button>` : ''}</div>`; }).join('');
+    return `<div class="warn rmanque">${esc(m.txt)}${z ? `<button type="button" class="ghost small" data-leve="${s.km}|${m.a}">Proposer un arrêt</button>` : `<button type="button" class="ghost small" data-ajkm="${m.ici}" data-ajty="${m.eau ? 'e' : 'c'}">Ajouter un arrêt</button>`}</div>`; }).join('');
   const boutons = e => { const { s, o } = e; if (!s) return '';
     if (s.man != null) return '<div class="ract"><button type="button" class="ghost small" data-act="modifier">Modifier</button><button type="button" class="ghost small" data-act="retirer">Retirer</button></div>';
     if (!o) return '';
@@ -1057,7 +1079,7 @@ function renderPlan(pr, b, prof, C, p, pris) {
     if (e.sommeil != null) return `<details class="vignette rvig" open><summary><b>${e.titre}<small>${e.meta}</small></b><span>${e.resume}</span></summary>${e.tel || e.web ? `<p>${[e.tel ? `<a href="tel:${esc(e.tel.replace(/\s/g, ''))}">${esc(e.tel)}</a>` : '', e.web ? `<a href="${esc(/^https?:/.test(e.web) ? e.web : 'https://' + e.web)}" target="_blank" rel="noopener">site</a>` : ''].filter(Boolean).join(' · ')}</p>` : ''}<div class="ract"><button type="button" class="ghost small" data-sommeil="${e.sommeil}">Retirer</button></div></details>`;
     if (!e.lignes.length && !e.s) return `<div class="vignette rvig fin"><div class="rfin"><b>${e.titre}<small>${e.meta}</small></b></div></div>`;
     const id = e.s?.cle ? ` data-cle="${esc(e.s.cle)}"` : e.s?.man != null ? ` data-man="${e.s.man}"` : '';
-    return `<details class="vignette rvig${e.s?.cand ? ' propose' : ''}"${id} open><summary><b>${e.titre}<small>${e.meta}</small></b><span>${esc(e.resume)}</span></summary>${e.lignes.length ? `<ul class="rl">${e.lignes.map(l => `<li>${l}</li>`).join('')}</ul>` : ''}${boutons(e)}</details>` + alerte(e.s || (i === 0 ? S0 : null));
+    return `<details class="vignette rvig${e.s?.cand ? ' propose' : ''}"${id} open><summary><b>${e.titre}<small>${e.meta}</small></b><span>${esc(e.resume)}</span></summary>${e.lignes.length ? `<ul class="rl">${e.lignes.map(l => `<li>${l}</li>`).join('')}</ul>` : ''}${e.pastEn ? `<div class="ract rsel"><span>Envie de manger moins salé ?</span><button type="button" class="ghost small" data-pasten="${esc(e.pastEn.id)}">Mettre aussi des pastilles : ${esc(e.pastEn.nom)}</button></div>` : ''}${boutons(e)}</details>` + alerte(e.s || (i === 1 ? S0 : null));
   }).join('');
   $('rtot').textContent = `En tout : ${hm(chrono()?.total || b.h)} de sortie · ${fr(b.eauL)} L d'eau à avoir avec toi · ${past(b.pastilles)} · ${por(b.pieces)}.`;
 }
@@ -1065,9 +1087,9 @@ function renderPlan(pr, b, prof, C, p, pris) {
 let dernierCalc = null;
 function aEmporter() {
   if (!dernierCalc) return [];
-  const { b, C, caf, pris } = dernierCalc, L = [];
+  const { b, C, caf, pris, sale } = dernierCalc, L = [];
   // 3.60 : ce qui est déjà dans les contenants au départ, puis la réserve à emporter, sans calcul à faire
-  const past = n => `${n} pastille${n > 1 ? 's' : ''} (électrolytes)`;
+  const past = n => `${nbPast(n)} pastille${n > 1 ? 's' : ''} (électrolytes)`;
   let dansCt = 0, dosesDep = {};
   pris.forEach(x => {
     const t = typeCt(x), base = `${x.n} × ${x.nom} de ${fr(x.ml, 0)} ml`;
@@ -1076,15 +1098,15 @@ function aEmporter() {
     else L.push(['bm-ct-' + x.id, `${base} d'eau plate`]);
   });
   (dernierCalc.energ || []).forEach(e => { const r = (e.doses || 0) - (dosesDep[e.x.id] || 0); if (r > 0) L.push(['bm-energ-' + e.x.id, `+ ${r} dose${r > 1 ? 's' : ''} de boisson énergétique en réserve (${fr(+e.x.g || 0, 0)} g, pour ${e.x.nom.toLowerCase()} de ${fr(e.x.ml, 0)} ml)`]); });
-  if (b.pastilles) { const r = Math.max(0, b.pastilles - dansCt); if (r > 0) L.push(['bm-pastilles', dansCt ? `+ ${past(r)} en réserve, dans le tube (${b.pastilles} en tout)` : `${past(b.pastilles)}, dans le tube`]); }
-  const { pr } = dernierCalc;
+  if (b.pastilles) { const r = Math.max(0, b.pastilles - dansCt); if (r > 0) L.push(['bm-pastilles', dansCt ? `+ ${past(r)} en réserve, dans le tube (${nbPast(b.pastilles)} en tout)` : `${past(b.pastilles)}, dans le tube`]); }
+  const { pr } = dernierCalc, sel0 = pr?.stops[0].manger?.sale || 0, selD = sel0 ? `, dont ${sel0} salée${sel0 > 1 ? 's' : ''} (bretzels, crackers)` : '';
   const g = dernierCalc.p.gParPiece, por = n => `${n} portion${n > 1 ? 's' : ''} de ${fr(g, 0)} g de glucides (${fr(n * g, 0)} g)`;
   // 3.67 : au départ, puis ce qu'on achète en route et où, puis le total
   if (b.pieces) { const ach = pr?.achats || [], nA = ach.reduce((t, x) => t + x.n, 0);
-    if (nA) { L.push(['bm-gels', `${por(pr.depart)} au départ`]); L.push(['bm-gels-route', `+ ${nA} portion${nA > 1 ? 's' : ''} à acheter en route : ${ach.map(x => `${x.n} au km ${fr(x.km, 0)}`).join(', ')} (${pr.depart + nA} en tout)`]); }
-    else L.push(['bm-gels', por(pr?.depart ?? b.pieces)]); }
+    if (nA) { L.push(['bm-gels', `${por(pr.depart)} au départ${selD}`]); L.push(['bm-gels-route', `+ ${nA} portion${nA > 1 ? 's' : ''} à acheter en route : ${ach.map(x => `${x.n} au km ${fr(x.km, 0)}`).join(', ')} (${pr.depart + nA} en tout)`]); }
+    else L.push(['bm-gels', por(pr?.depart ?? b.pieces) + selD]); }
   if (caf) L.push(['bm-cafeine', `${caf.pieces} prise${caf.pieces > 1 ? 's' : ''} de ${caf.nom} (${caf.mg} mg chacune)`]);
-  if (b.h > 8) L.push(['bm-secours', '3-4 portions de secours sans caféine'], ['bm-sale', '1 aliment salé (crackers, bretzels)'], ['bm-poudre', 'Boisson glucidique en poudre (secours)'], ['bm-eau', 'Points d’eau repérés sur la trace'], ['bm-commerces', 'Liste des commerces avec horaires']);
+  if (b.h > 8) L.push(['bm-secours', '3-4 portions de secours sans caféine'], ...(sale?.n ? [] : [['bm-sale', '1 aliment salé (crackers, bretzels)']]), ['bm-poudre', 'Boisson glucidique en poudre (secours)'], ['bm-eau', 'Points d’eau repérés sur la trace'], ['bm-commerces', 'Liste des commerces avec horaires']);
   return L.map(([id, nom]) => ({ id, nom, html: esc(nom).replace(/^(\+ )?(\d+)/, '$1<b class="qte">$2</b>') }));
 }
 /* ---------- Caféine : plan de prises.
@@ -1501,6 +1523,8 @@ $('rplan').addEventListener('click', e => {
   else if (d.act === 'retirer' && s) retirerArret(s);
   else if (d.act === 'modifier' && s) { ouvrirAjout({ man: s.man, km: s.km, t: s.type === 'eau' ? 'e' : 'c', min: lireRavitos().find(r => r.man === s.man)?.min }); }
   else if (d.prendre && s) { const o = lieuOsm(d.prendre), v = lieuOsm(s.cle), undo = photoArrets(); if (!o) return; if (v) { v.ok = false; delete v.garde; } o.ok = true; o.garde = true; chgCle = null; majArrets(); toast(`Arrêt déplacé au km ${fr(o.km, 0)}.`, undo); }
+  else if (d.ajkm) ouvrirAjout({ km: +d.ajkm, t: d.ajty });
+  else if (d.pasten) { const avant = contenants(), x = avant.find(c => c.id === d.pasten); majCt(l => { const c = l.find(c => c.id === d.pasten); if (c) { c.contenu = 'elec'; c.sel = true; delete c.pp; c.pp = ppCt(c); } }); toast(`${x?.nom || 'Contenant'} : pastilles ajoutées.`, () => majCt(l => l.splice(0, l.length, ...avant))); }
   else if (d.dormir) dormirIci(d.dormir);
   else if (d.leve) { const [x, y] = d.leve.split('|').map(Number); sortie.osm.sans = (sortie.osm.sans || []).filter(z => z[1] <= x + 0.01 || z[0] >= y - 0.01); majArrets(); if (manquesPlan().some(m => m.de >= x - 0.01 && m.de < y)) toast('Aucun autre lieu connu sur ce tronçon.'); }
   else if (d.sommeil != null) { const undo = photoArrets(), L = lireSiestes(), x = siestesPlacees().find(z => z.i === +d.sommeil); ecrireSiestes(L.filter((_, i) => i !== +d.sommeil)); if (x) (sortie.osm?.points || []).forEach(o => { if (o.type === 'dodo' && o.ok && Math.abs(o.km - x.km) < 3) o.ok = false; }); majArrets(); toast('Sommeil retiré.', undo); }
@@ -1763,7 +1787,8 @@ $('elist').addEventListener('click', e => {
 // 3.17 : une carte par contenant (volume en gros, nombre en + / −, contenu en 3 boutons, ajout par modèles)
 const CT_PRESETS = [['Bidon', 500], ['Bidon', 750], ['Bidon', 950], ['Flasque', 500], ['Poche à eau', 1500], ['Poche à eau', 2000], ['Autre', 500]];
 const CT_CONT = [['plate', 'Eau'], ['elec', 'Pastilles'], ['energ', 'Énergétique']];
-const ppCt = x => +x.pp || +(S().profil?.pb) || 2;
+// 4.5 : sans dose choisie, environ 700 mg de sodium par litre, à la demi-pastille près (avant : 2 pastilles partout, jusqu'à 2 g/L dans un bidon de 750 ml)
+const ppCt = x => { const pf = { ...PROFIL_DEFAUT, ...S().profil }, pb = +pf.pb; return +x.pp || (pb && pb !== PROFIL_DEFAUT.pb ? pb : Math.max(0.5, Math.round(2 * 0.7 * x.ml / (+pf.mgp || 750)) / 2)); };
 function iconeCt(nom) {
   const n = (nom || '').toLowerCase(), a = '<svg viewBox="0 0 52 52" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">';
   if (/poche|sac/.test(n)) return a + '<path d="M14 10h24a4 4 0 0 1 4 4v24a8 8 0 0 1-8 8H18a8 8 0 0 1-8-8V14a4 4 0 0 1 4-4z"/><path d="M26 10V4M22 4h8"/></svg>';
