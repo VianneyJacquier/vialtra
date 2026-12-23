@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '4.10';
+const VERSION = '4.11';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -641,7 +641,8 @@ function renderArrets() {
   majCarte();
   renderExport(); renderOsm();
   const P = sortie.osm?.points, nb = t => (P || []).filter(o => o.type === t).length, pris = t => (P || []).filter(o => o.type === t && o.ok).length;
-  $('arsans').hidden = !!sortie.gpx?.pts || !chrono() || manquesPlan().length > 0; // l'alerte le dit déjà $('ajbox').hidden = !chrono();
+  $('arsans').hidden = !!sortie.gpx?.pts || !chrono() || manquesPlan().length > 0; // l'alerte le dit déjà
+  $('ajbox').hidden = !chrono();
   $('arverif').hidden = !nb('eau') && !nb('commerce') && !nb('cim');
   // les nuits dehors ont leur carte dans le plan : la liste complète ne sert que sans nuit
   [['dodo', nb('dodo') && !nuitsDehors().length], ['resto', nb('resto')]].forEach(([k, oui]) => { const d = document.querySelector(`details[data-xsec="${k}"]`); d.hidden = !oui;
@@ -999,6 +1000,7 @@ function calc() {
   const sale = pr ? partSalee(pr, b, prof, C, pris) : null;
   renderPlan(pr, b, prof, C, p, pris, sale, gHsolide);
   const caf = planCafeine(ch?.total || b.h);
+  renderEffetTemp(prof, pr);
   dernierCalc = { b, sale, gilet, C: { ...C }, caf, p, pr, pris, energ, ch };
   $('hyp').innerHTML = [
     `Eau : ${fr(prof.mlH, 0)} ml par heure en moyenne, pour ${prof.nom} (tableau de Mon profil)${$('tmin').value === '' ? '' : `. Température calculée heure par heure : la plus basse vers 6 h, la plus haute vers 15 h`}.`,
@@ -1008,6 +1010,13 @@ function calc() {
     `Temps : ${activite().fam === 'pied' ? ecrireAllure(p.vitesse) + ' min/km' : fr(p.vitesse, enVelo() ? 0 : 1) + ' km/h'} sur le plat ; ${{ velo: `100 m de montée = ${fr(+pf.mind || 5)} min de plus, la descente en rend 30 %`, pied: '100 m de D+ = 1 km de plat (km-effort), la descente ne rend rien', marche: 'règle de Naismith : 1 h de plus par 600 m de montée', ski: 'environ 350 m de montée à l\'heure' }[activite().fam]} ; vitesse sur le plat selon la durée prévue (Profil, Temps, et les bilans de tes sorties) ; eau et glucides comptés sur le temps de roulage seulement ; pauses ${fr(+pf.arrc || 0, 0)} min par commerce, ${fr(+pf.arre || 0, 0)} min par point d'eau, siestes de ${fr(+pf.sieste || 0, 0)} min. C'est une estimation.`,
     'Pastilles, bidons et gels arrondis au supérieur, par tronçon et au total : la somme des tronçons peut dépasser le total.'
   ].map(t => `<li>${esc(t)}</li>`).join('');
+}
+/* 4.11 (Vianney : « changer la température ne change pas le moment où je serai à sec ») : l'effet se lit sous le champ, là où on le modifie */
+function renderEffetTemp(prof, pr) {
+  const el = $('tempeffet'), S0 = pr?.stops[0], T = tempSortie(); el.hidden = !S0; if (!S0) return;
+  const sec = S0.manque?.find(m => m.eau)?.txt.split(' : ')[0], ar = x => fr(Math.round(x / 10) * 10, 0), bas = ar(prof.bas), haut = ar(prof.haut);
+  const plat = T >= 5 && T <= 35 && besoinsT(T - 5).mlH === besoinsT(T + 5).mlH;
+  el.innerHTML = `<b>${bas === haut ? haut : `${bas} à ${haut}`} ml d'eau par heure.</b> ${esc(sec ? sec + '.' : S0.tient || '')}${plat ? ' Ton tableau <a href="#reglages">Sudation</a> donne la même eau autour de cette température : la changer ne modifie donc rien.' : ''}`;
 }
 /* 4.5 (Vianney : « je ne sais pas ce que je dois prendre ou quoi modifier ») : le sodium n'est plus un avertissement mais une consigne.
    On vise 60 % du sodium perdu, soit ~600 mg par litre bu (repère AIS : 500 à 700 mg/L en endurance), pas 100 %.
@@ -1974,7 +1983,9 @@ function besoinsT(T) {
   const t = sudT(), c = BANDES.map(b => b[1]);
   let i = c.findIndex(x => x >= T); if (i < 0) i = c.length - 1;
   const lin = k => i === 0 || T >= c.at(-1) ? +t[i][k] : +t[i - 1][k] + (+t[i][k] - +t[i - 1][k]) * (T - c[i - 1]) / (c[i] - c[i - 1]);
-  return { nom: `${fr(T, 0)} °C`, mlH: Math.round(lin('ml')), naH: Math.round(lin('na')) };
+  // 4.11 : au-delà de 35 °C, on continue à la même pente jusqu'à 40 °C (avant : plus rien ne bougeait)
+  const n = t.length - 1, val = k => T > c[n] ? +t[n][k] + Math.max(0, +t[n][k] - +t[n - 1][k]) * (Math.min(T, 40) - c[n]) / (c[n] - c[n - 1]) : lin(k);
+  return { nom: `${fr(T, 0)} °C`, mlH: Math.round(val('ml')), naH: Math.round(val('na')) };
 }
 /* 4.6 (Vianney : « que les calculs s'adaptent à la température ») : température heure par heure, entre « Au plus froid » (vers 6 h)
    et « Température prévue » (vers 15 h). Sans « Au plus froid », une seule température, comme avant.
