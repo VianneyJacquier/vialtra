@@ -139,6 +139,7 @@ try { const [de, a] = JSON.parse(localStorage.getItem('vialtra:enroute') || '[0,
 <main><div class="wrap">
 <p class="hint" id="arsans">Importe ta trace GPX dans <a href="#sortie">Ma sortie</a> : l'appli te proposera tes arrêts.</p>
 <div class="osmrav"><p class="hint osmetat"></p><button type="button" class="ghost small osmgo sirate">Relancer</button></div>
+<details class="vignette" id="cartebox" hidden><summary><b>Carte</b><span></span></summary><div id="carte"></div><p class="cleg"><i class="c-arret"></i>arrêts <i class="c-choix"></i>à choisir <i class="c-dodo"></i>dormir</p></details>
 <div id="rplan"></div>
 <div id="ajbox"><button type="button" class="ghost small" id="ajout">+ Ajouter un arrêt</button>
 <form id="ajform" hidden><div class="pzrow aj"><label class="pzkm"><input id="ajkm" type="number" inputmode="decimal" min="0" step="any" aria-label="Km"><span>km</span></label><label class="pzmin"><input id="ajmin" type="number" inputmode="numeric" min="0" aria-label="Durée en minutes"><span>min</span></label><div class="segc" id="ajtype"></div></div><div class="row"><button type="submit" class="small" id="ajok">Ajouter</button><button type="button" class="ghost small" id="ajnon">Annuler</button></div></form></div>

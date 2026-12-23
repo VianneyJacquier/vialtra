@@ -1,6 +1,6 @@
 // Change ce numéro à chaque mise en ligne pour que les téléphones prennent la nouvelle version.
-const CACHE = 'vialtra-4.8';
-const FICHIERS = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
+const CACHE = 'vialtra-4.9';
+const FICHIERS = ['./', 'index.html', 'style.css', 'app.js', 'leaflet/leaflet.js', 'leaflet/leaflet.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHIERS)).then(() => self.skipWaiting()));

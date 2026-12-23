@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '4.8';
+const VERSION = '4.9';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -638,6 +638,7 @@ function renderAccueil() {
 /* 3.88 : Pauses fusionnée dans Ravito. Le plan (siestes et restos compris) est en tête ;
    où dormir, où manger assis et l'export GPS sont des vignettes repliées dessous. */
 function renderArrets() {
+  majCarte();
   renderExport(); renderOsm();
   const P = sortie.osm?.points, nb = t => (P || []).filter(o => o.type === t).length, pris = t => (P || []).filter(o => o.type === t && o.ok).length;
   $('arsans').hidden = !!sortie.gpx?.pts || !chrono() || manquesPlan().length > 0; // l'alerte le dit déjà $('ajbox').hidden = !chrono();
@@ -1513,7 +1514,7 @@ function retirerArret(s) {
   toast(manquesPlan().length > avant ? 'Arrêt retiré, mais il te manquera de quoi tenir : regarde en rouge.' : 'Arrêt retiré.', undo);
 }
 // Une ligne de lieu à choisir : km, nom, heure de passage, état, distance à la trace, lien vers la carte
-const lienCarte = o => `<a href="https://www.google.com/maps/search/?api=1&query=${o.lat},${o.lon}" target="_blank" rel="noopener">carte</a>`;
+const lienCarte = o => `<button type="button" class="lien" data-voir="${esc(cleO(o))}">carte</button>`;
 /* Horaires OpenStreetMap écrits en français : « Mo-Sa 08:00-19:30; Su off » → « lun–sam 8 h–19 h 30 · dim fermé ». Un mot inconnu reste tel quel. */
 const HOR_MOTS = { Mo: 'lun', Tu: 'mar', We: 'mer', Th: 'jeu', Fr: 'ven', Sa: 'sam', Su: 'dim', PH: 'jours fériés', SH: 'vacances scolaires', off: 'fermé', closed: 'fermé', open: 'ouvert', Jan: 'janv.', Feb: 'févr.', Mar: 'mars', Apr: 'avr.', May: 'mai', Jun: 'juin', Jul: 'juil.', Aug: 'août', Sep: 'sept.', Oct: 'oct.', Nov: 'nov.', Dec: 'déc.', sunrise: 'lever du soleil', sunset: 'coucher du soleil', week: 'semaine' };
 const horairesFr = oh => !oh ? '' : oh.trim() === '24/7' ? '24 h/24, 7 j/7' : oh.replace(/(\d\d?):(\d\d)/g, (_, h, m) => `${+h} h${m === '00' ? '' : ' ' + m}`).replace(/[A-Za-z]+/g, (w, i, t) => w === 'h' ? w : HOR_MOTS[w] ?? w).replace(/\s*-\s*/g, '–').replace(/\s*(;|\|\|)\s*/g, ' · ').replace(/,\s*/g, ', ').replace(/ · $/, '');
@@ -1532,6 +1533,56 @@ function lieuxManque(s, m) {
   const tot = L.filter(o => o.km <= m.sec), pres = tot.filter(o => o.km >= m.sec - 10);
   return { avant: garder(pres.length ? pres : tot, 5), loin: !pres.length && tot.length > 0, apres: garder(L.filter(o => o.km > m.sec && o.km <= m.sec + 10), 3) };
 }
+/* 4.9 (Vianney) : la carte de Ravito, repliée par défaut. La trace, les arrêts du plan, les lieux à choisir près d'un point à sec et où dormir.
+   Leaflet est chargé à la première ouverture ; sans réseau, le fond manque mais la trace et les lieux restent. */
+let carte = null, carteLigne = null, carteVue = null; // carteVue : ce qu'il faut cadrer (lieu, points) à la prochaine mise à jour
+const chargerLeaflet = () => chargerLeaflet.p ||= new Promise((ok, ko) => { const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = 'leaflet/leaflet.css'; document.head.append(c); const j = document.createElement('script'); j.src = 'leaflet/leaflet.js'; j.onload = ok; j.onerror = () => { chargerLeaflet.p = null; ko(); }; document.head.append(j); });
+function pointsCarte() {
+  const P = new Map(), St = dernierCalc?.pr?.stops || [], mettre = (o, genre) => { if (o && o.lat != null && !P.has(cleO(o))) P.set(cleO(o), { o, genre }); };
+  St.forEach(s => { if (s.cle && !(s.cand && !s.remplir && !(s.manger?.n > 0))) mettre(lieuOsm(s.cle), 'arret'); });
+  (sortie.osm?.points || []).filter(o => o.type === 'dodo' && o.ok).forEach(o => mettre(o, 'arret'));
+  St.forEach(s => (s.manque || []).forEach(m => { const { avant, apres } = lieuxManque(s, m); [...avant, ...apres].forEach(o => mettre(o, 'choix')); }));
+  const c = St.find(s => s.cle && s.cle === chgCle); if (c) voisins(c).forEach(o => mettre(o, 'change'));
+  if (sortie.osm?.points?.length) nuitsDehors().forEach(n => { if (!siestesPlacees().some(s => s.h > n.de - 3 && s.h < n.a + 1)) dodosNuit(n).forEach(o => mettre(o, 'dodo')); });
+  if (carteVue?.cle) mettre(lieuOsm(carteVue.cle), lieuOsm(carteVue.cle)?.type === 'dodo' ? 'dodo' : 'autre');
+  return [...P.values()];
+}
+const bulle = ({ o, genre }) => `<b>km ${fr(o.km, 0)}</b> · ${esc(o.nom)}<br>${[horloge(o.km), etatLieu(o), distTxt(o.ecart)].filter(Boolean).join(' · ')}<br>${[o.oh ? esc(horairesFr(o.oh)) : '', [...liensTel(o), lienSite(o), `<a href="https://www.google.com/maps/search/?api=1&query=${o.lat},${o.lon}" target="_blank" rel="noopener">Google Maps</a>`].filter(Boolean).join(' · ')].filter(Boolean).join('<br>')}${genre === 'arret' ? '' : `<br><button type="button" class="small" ${genre === 'dodo' ? 'data-dormir' : genre === 'change' ? 'data-prendre' : 'data-choisir'}="${esc(cleO(o))}">${genre === 'dodo' ? 'Dormir ici' : 'Choisir'}</button>`}`;
+async function majCarte() {
+  const d = $('cartebox'), g = sortie.gpx; d.hidden = !g?.pts;
+  if (d.hidden || !d.open) return;
+  try { await chargerLeaflet(); } catch (e) { $('carte').textContent = 'Carte indisponible sans réseau.'; return; }
+  if (carteLigne?.g !== g) { const l = await ligneTrace(g); if (sortie.gpx !== g) return; carteLigne = { g, l: l.map(p => [p[0], p[1]]) }; carteVue ||= { tout: true }; }
+  if (!d.open || $('v-calcul').hidden) return;
+  if (!carte) {
+    $('carte').textContent = ''; carte = L.map('carte', { zoomControl: false }); carte.attributionControl.setPrefix(false); L.control.zoom({ position: 'bottomleft', zoomInTitle: 'Zoomer', zoomOutTitle: 'Dézoomer' }).addTo(carte);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(carte);
+    carte.fitBounds(carteLigne.l); carte.couche = L.layerGroup().addTo(carte);
+  }
+  carte.invalidateSize(); const ouverte = carte.ouverte; carte.couche.clearLayers();
+  L.polyline(carteLigne.l, { className: 'ctrace', interactive: false }).addTo(carte.couche);
+  (dernierCalc?.pr?.stops || []).flatMap(s => s.manque || []).forEach(m => { const p = posA(g, m.sec); L.marker([p.lat, p.lon], { icon: L.divIcon({ className: 'csec', html: m.eau ? 'à sec' : 'à court', iconSize: null }), interactive: false }).addTo(carte.couche); });
+  const M = new Map(); pointsCarte().forEach(x => { const k = cleO(x.o), c = L.circleMarker([x.o.lat, x.o.lon], { radius: 10, className: 'cpt c-' + x.genre }).bindPopup(() => bulle(x), { maxWidth: 260 }).addTo(carte.couche); c.on('popupopen', () => carte.ouverte = k); c.on('popupclose', () => { if (carte.ouverte === k) carte.ouverte = null; }); M.set(k, c); });
+  const v = carteVue; carteVue = null;
+  if (v?.tout) carte.fitBounds(carteLigne.l, { animate: false });
+  else if (v?.pts?.length) carte.fitBounds(v.pts, { padding: [40, 40], maxZoom: 14, animate: false });
+  else if (v?.cle && M.has(v.cle)) { const c = M.get(v.cle); carte.setView(c.getLatLng(), 14, { animate: false }); c.openPopup(); }
+  else if (ouverte && M.has(ouverte)) M.get(ouverte).openPopup();
+}
+function voirCarte(v) { carteVue = v; const d = $('cartebox'); if (d.open) majCarte(); else d.open = true; d.scrollIntoView({ block: 'start' }); }
+$('cartebox').addEventListener('toggle', () => majCarte());
+document.addEventListener('click', e => {
+  const b = e.target.closest?.('[data-voir], [data-voirsec]'); if (!b) return; e.preventDefault();
+  if (b.dataset.voir) return voirCarte({ cle: b.dataset.voir });
+  const [km, eau] = b.dataset.voirsec.split('|'), St = dernierCalc?.pr?.stops || [], s = St.find(x => (x.manque || []).some(m => Math.abs(m.sec - km) < 0.1 && !!m.eau === !!+eau)), m = s?.manque.find(m => Math.abs(m.sec - km) < 0.1 && !!m.eau === !!+eau); if (!m) return;
+  const { avant, apres } = lieuxManque(s, m), p = posA(sortie.gpx, m.sec); voirCarte({ pts: [[p.lat, p.lon], ...[...avant, ...apres].map(o => [o.lat, o.lon])] });
+});
+$('cartebox').addEventListener('click', e => {
+  const d = e.target.closest?.('button')?.dataset; if (!d) return;
+  if (d.choisir) choisirLieu(d.choisir); else if (d.dormir) dormirIci(d.dormir); else if (d.prendre) prendreLieu(d.prendre, chgCle);
+});
+function choisirLieu(cle) { const o = lieuOsm(cle), undo = photoArrets(); if (!o) return; o.ok = true; o.garde = true; majArrets(); toast(`Arrêt ajouté au km ${fr(o.km, 0)}.`, undo); }
+function prendreLieu(cle, pour) { const o = lieuOsm(cle), v = lieuOsm(pour), undo = photoArrets(); if (!o) return; if (v) { v.ok = false; delete v.garde; } o.ok = true; o.garde = true; chgCle = null; majArrets(); toast(`Arrêt déplacé au km ${fr(o.km, 0)}.`, undo); }
 function choixManque(s, m) {
   const O = sortie.osm, km = `<button type="button" class="ghost small" data-ajkm="${m.ici}" data-ajty="${m.eau ? 'e' : 'c'}">Saisir un km</button>`;
   if (!sortie.gpx?.pts) return `<p>Importe ta trace GPX : l'appli te listera les lieux sur ta route.</p><div class="ract"><button type="button" class="small" data-trace>Importer ma trace</button>${km}</div>`;
@@ -1539,7 +1590,7 @@ function choixManque(s, m) {
   const trou = !O || O.rayon !== 1 || (O.manque || []).some(([a, b]) => a < m.sec + 10 && b > Math.max(s.km, m.sec - 10)), mot = m.eau ? 'à sec' : 'à court';
   const bouton = cherche ? `<p class="rcherche">${esc(osmMsg)}</p>` : trou ? `${osmMsg ? `<p>${esc(osmMsg)}</p>` : ''}<div class="ract"><button type="button" class="small" data-cherche="${Math.round(m.sec)}">${avant.length || apres.length ? 'Chercher plus de lieux' : 'Chercher les lieux sur ma route'}</button>${avant.length || apres.length ? '' : km}</div>` : '';
   if (!avant.length && !apres.length) return bouton || `<p>Aucun lieu ouvert connu à moins de 1 km de ta trace entre le km ${fr(s.km, 0)} et le km ${fr(Math.min(m.a, m.sec + 10), 0)}. Pars avec plus ${m.eau ? "d'eau" : 'à manger'}, ou :</p><div class="ract">${km}</div>`;
-  return (loin ? '<p>Rien dans les 10 km avant. Plus tôt sur ta route :</p>' : '') + avant.map(o => ligneLieu(o, 'data-choisir')).join('') +
+  return `<button type="button" class="ghost small vcarte" data-voirsec="${m.sec}|${m.eau ? 1 : 0}">Voir sur la carte</button>` + (loin ? '<p>Rien dans les 10 km avant. Plus tôt sur ta route :</p>' : '') + avant.map(o => ligneLieu(o, 'data-choisir')).join('') +
     (apres.length ? `${avant.length ? '' : `<p>Aucun lieu connu avant d'être ${mot}.</p>`}<p class="tard">Trop tard, sauf à ${m.eau ? "économiser l'eau" : 'te rationner'} :</p>` + apres.map(o => ligneLieu(o, 'data-choisir', `${fr(Math.max(1, o.km - m.sec), 0)} km après être ${mot}`)).join('') : '') + bouton;
 }
 // Lieux voisins pour « Changer » : les plus proches, au plus 2 par tranche de 3 km ; seulement des commerces si on doit y acheter à manger
@@ -1557,12 +1608,12 @@ $('rplan').addEventListener('click', e => {
   else if (d.act === 'changer' && s) { chgCle = chgCle === s.cle ? null : s.cle; calc(); }
   else if (d.act === 'retirer' && s) retirerArret(s);
   else if (d.act === 'modifier' && s) { ouvrirAjout({ man: s.man, km: s.km, t: s.type === 'eau' ? 'e' : 'c', min: lireRavitos().find(r => r.man === s.man)?.min }); }
-  else if (d.prendre && s) { const o = lieuOsm(d.prendre), v = lieuOsm(s.cle), undo = photoArrets(); if (!o) return; if (v) { v.ok = false; delete v.garde; } o.ok = true; o.garde = true; chgCle = null; majArrets(); toast(`Arrêt déplacé au km ${fr(o.km, 0)}.`, undo); }
+  else if (d.prendre && s) prendreLieu(d.prendre, s.cle);
   else if (d.ajkm) ouvrirAjout({ km: +d.ajkm, t: d.ajty });
   else if (d.pasten) { const avant = contenants(), x = avant.find(c => c.id === d.pasten); majCt(l => { const c = l.find(c => c.id === d.pasten); if (c) { c.contenu = 'elec'; c.sel = true; delete c.pp; } }); toast(`${x?.nom || 'Contenant'} : pastilles ajoutées.`, () => majCt(l => l.splice(0, l.length, ...avant))); }
   else if (d.dormir) dormirIci(d.dormir);
   else if (d.trace != null) $('gpx').click();
-  else if (d.choisir) { const o = lieuOsm(d.choisir), undo = photoArrets(); if (!o) return; o.ok = true; o.garde = true; majArrets(); toast(`Arrêt ajouté au km ${fr(o.km, 0)}.`, undo); }
+  else if (d.choisir) choisirLieu(d.choisir);
   else if (d.sommeil != null) { const undo = photoArrets(), L = lireSiestes(), x = siestesPlacees().find(z => z.i === +d.sommeil); ecrireSiestes(L.filter((_, i) => i !== +d.sommeil)); if (x) (sortie.osm?.points || []).forEach(o => { if (o.type === 'dodo' && o.ok && Math.abs(o.km - x.km) < 3) o.ok = false; }); majArrets(); toast('Sommeil retiré.', undo); }
 });
 function dormirIci(cle) {
