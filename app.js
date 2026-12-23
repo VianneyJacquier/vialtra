@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '4.1';
+const VERSION = '4.2';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -174,6 +174,7 @@ function pressionConseillee(p) {
   const base = { poids, pneu, jante_int: +p.jint || 25, diam: +p.diam || 622, style: SRAM.style[p.typev] ? p.typev : 'gravel', jante: SRAM.jante[p.jante] ? p.jante : 'crochet', carcasse: SRAM.carcasse[p.carc] ? p.carc : 'standard' };
   const r = {};
   for (const surface of ['sec', 'mouille']) for (const position of ['av', 'ar']) r[surface + '_' + position] = pressionSram({ ...base, surface, position });
+  for (const position of ['av', 'ar']) r['moy_' + position] = (r['sec_' + position] + r['mouille_' + position]) / 2; // 4.2 : une seule valeur affichée, entre sec et mouillé
   return { total: poids, pneu, defauts: [!(+p.pvel) && `vélo chargé ${DEF[0]} kg`, !(+p.pneu) && `pneus de ${DEF[1]} mm`].filter(Boolean), ...r };
 }
 
@@ -682,7 +683,7 @@ function renderChecklist() {
   $('editlist').innerHTML = edition ? 'Terminer' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></svg>Modifier la liste';
   if (edition) return renderEditor();
   const pc = pressionConseillee({ ...PROFIL_DEFAUT, ...st.profil });
-  const pression = i => enVelo() && !i.gen && /pression des pneus/i.test(i.nom) ? (pc ? ` <b class="qte">avant ${fr(pc.sec_av, 2)} · arrière ${fr(pc.sec_ar, 2)} bar</b> <em class="tag">sec</em>` : ' <em class="tag">indique ton poids dans Profil</em>') : '';
+  const pression = i => enVelo() && !i.gen && /pression des pneus/i.test(i.nom) ? (pc ? ` <b class="qte">avant ${fr(pc.moy_av, 2)} · arrière ${fr(pc.moy_ar, 2)} bar</b> <em class="tag">moyenne sec / mouillé</em>` : ' <em class="tag">indique ton poids dans Profil</em>') : '';
   const BL = bilanLumieres(ctx.N), lum = i => { if (i.gen || !ctx.nuit) return ''; const l = BL.find(x => x.re.test(i.nom)); return !l ? '' : !l.a ? ` <em class="tag">${hm(l.besoin)} d'autonomie nécessaires</em>` : l.recharges ? ` <em class="tag alerte">${l.recharges} recharge${l.recharges > 1 ? 's' : ''}</em>` : ` <em class="tag">autonomie OK</em>`; };
   const ligne = (i, off, opt) => `<label class="item${st.coches[i.id] ? ' on' : ''}${off ? ' off' : ''}"><input type="checkbox" data-id="${esc(i.id)}"${st.coches[i.id] ? ' checked' : ''}><span>${i.gen ? i.html : esc(i.nom)}${DETAIL_ITEM[i.nom] ? `<small class="det">${DETAIL_ITEM[i.nom]}</small>` : ''}${pression(i)}${lum(i)}${i[mode] === 'p' && !opt ? '<em class="tag">optionnel</em>' : ''}${opt ? `<em class="tag">${esc(i.cat)}</em>` : ''}${off ? `<em class="tag">si ${esc(i.quand.map(t => COND_NOM[t] || t).join(' ou '))}</em>` : ''}</span></label>`;
   // Vignettes repliables : une seule ouverte à la fois (Ma sortie comprise), la vue d'ensemble reste sur un écran
@@ -1702,7 +1703,7 @@ function renderVelo() {
   sum('pieces', pcs.length ? `${pcs.length} pièce${pcs.length > 1 ? 's' : ''} suivie${pcs.length > 1 ? 's' : ''}` : 'Aucune');
   sum('histo', ents.length ? `${ents.length} intervention${ents.length > 1 ? 's' : ''}` : 'Vide');
   sum('noter', entEdit ? 'Modification en cours' : '');
-  sum('press', pc ? `${fr(pc.sec_av, 2)} / ${fr(pc.sec_ar, 2)} bar` : 'Poids à remplir', !pc);
+  sum('press', pc ? `${fr(pc.moy_av, 2)} / ${fr(pc.moy_ar, 2)} bar` : 'Poids à remplir', !pc);
 }
 function renderPress() {
   if ($('press').contains(document.activeElement)) return;
