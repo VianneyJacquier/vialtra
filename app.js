@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '4.14';
+const VERSION = '4.15';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -899,17 +899,29 @@ function planRavitos(km, ravs, p, cap, C, prof, pris = []) {
    dans les zones où un arrêt a été retiré (sortie.osm.sans). */
 const cleO = o => `${o.id}@${Math.round(o.km)}`;
 const douteux = o => o.quoi === 'Station-service' && (!o.boutique || o.h24); // pompe sans boutique connue, ou « 24/7 » : souvent un simple automate
+/* 4.15 (Vianney : « privilégie les cimetières et les points d'eau plutôt que les commerces », plus rapide, vélo à l'abri du vol, de quoi se rincer) :
+   pour l'eau, un commerce n'est proposé que s'il n'y a ni point d'eau ni cimetière assez loin devant. Un commerce où l'on achète à manger sert quand même à remplir.
+   Cimetière (surtout la nuit, portail) ou robinet en hiver : on s'arrête plus tôt, pour garder de quoi atteindre la solution de secours. */
+const eauPeuSure = o => o.type === 'cim' || (o.type === 'eau' && enHiver());
+const nuitA = t => { const h = new Date(debutSortie().getTime() + t * 3600e3).getHours(); return enHiver() ? h >= 17 || h < 8 : h >= 20 || h < 8; };
+const eauFermee = (o, t) => (o.type === 'eau' || o.type === 'cim') && !!o.oh && ouvertPassage(o, t) === false && ouvertA(o.oh, new Date(debutSortie().getTime() + t * 3600e3)) === false;
+// Après un robinet incertain : la prochaine eau, de préférence plus sûre, à 40 km au plus
+function secoursEau(o) {
+  const L = (sortie.osm?.points || []).filter(x => x.km > o.km + 0.3 && x.km <= o.km + 40 && (x.type === 'eau' || x.type === 'cim' ? !eauFermee(x, tempsA(x.km)) : x.type === 'commerce' && !douteux(x) && ouvertPassage(x, tempsA(x.km)) !== false));
+  const cout = x => x.km + (x.ecart || 0) + (eauPeuSure(x) ? 15 : 0) + (x.type === 'commerce' && ouvertPassage(x, tempsA(x.km)) === null ? 5 : 0);
+  return L.sort((a, b) => cout(a) - cout(b))[0];
+}
 function proposerArrets(cap, eau, rPor, pmax, exclus) {
   const c = chrono(), P = sortie.osm?.points; if (!c || !P) return [];
-  const fin = c.roulage, sans = sortie.osm.sans || [], hiver = enHiver(), jour = t => new Date(debutSortie().getTime() + t * 3600e3);
+  const fin = c.roulage, sans = sortie.osm.sans || [], jour = t => new Date(debutSortie().getTime() + t * 3600e3);
   const fixes = [...lireRavitos(), ...osmFixes()].filter(x => x.km < c.km).map(x => { const ok = x.eau || ouvertPassage(x, c.tA(x.km)) !== false; return { r: c.rA(x.km), eau: ok, com: ok && !x.eau }; });
   const cand = P.filter(o => o.ok && !o.garde && ['eau', 'cim', 'commerce'].includes(o.type) && !douteux(o) && o.km > 1 && o.km < c.km - 1 && !exclus.has(cleO(o)) && !sans.some(([a, b]) => o.km > a + 0.05 && o.km < b - 0.05)).map(o => {
     const com = o.type === 'commerce', t = c.tA(o.km); let malus = 4 * Math.max(0, (o.ecart || 0) - 0.1);
     if (com) {
       const v = ouvertPassage(o, t); if (v === false) return null;
       const d = jour(t); malus += 1 + (v === null ? (d.getDay() === 0 ? 4 : 2) : [-0.5, 0.75].some(x => ouvertPassage(o, t + x) === false) ? 2 : 0) + (o.quoi === 'Station-service' ? 1.5 : 0);
-    } else malus += (o.type === 'cim' ? 3 : 0) + (hiver ? 3 : 0);
-    return { o, r: c.rA(o.km), com, eau: true, malus };
+    } else { if (eauFermee(o, t)) return null; malus += o.type === 'cim' ? (nuitA(t) ? 3 : 1.5) : 0; }
+    return { o, r: c.rA(o.km), com, eau: true, malus, pic: eauPeuSure(o) ? 0.75 : 0.9 };
   }).filter(Boolean);
   const choisis = [];
   const passe = (portee, cle, u) => { // u : heures de roulage → unité de la réserve (portions ou litres)
@@ -917,9 +929,9 @@ function proposerArrets(cap, eau, rPor, pmax, exclus) {
     for (let n = 0; n < 80 && but - pos > portee + 1e-6; n++) {
       const relais = [...fixes, ...choisis].filter(x => x[cle] && u(x.r) > pos + 1e-6).sort((a, b) => a.r - b.r), pres = relais.filter(x => u(x.r) - pos <= portee);
       if (pres.length) { pos = u(pres.at(-1).r); continue; }
-      const L = cand.filter(x => x[cle] && u(x.r) > pos + 1e-6 && !choisis.includes(x)), dans = L.filter(x => u(x.r) - pos <= portee);
+      const L = cand.filter(x => x[cle] && u(x.r) > pos + 1e-6 && !choisis.includes(x)), tous = L.filter(x => u(x.r) - pos <= portee), source = cle === 'eau' ? tous.filter(x => !x.com && u(x.r) - pos >= 0.3 * portee) : [], dans = source.length ? source : tous;
       // aller loin, mais sans arriver à sec : au-delà de 90 % de l'autonomie, le score redescend vite
-      const note = x => { const f = (u(x.r) - pos) / portee; return (f <= 0.9 ? 10 * f : 9 - 30 * (f - 0.9)) - x.malus; };
+      const note = x => { const f = (u(x.r) - pos) / portee; return (f <= x.pic ? 10 * f : 10 * x.pic - 30 * (f - x.pic)) - x.malus; };
       const y = dans.length ? dans.reduce((a, b) => note(b) > note(a) ? b : a) : L.reduce((a, b) => !a || b.r < a.r ? b : a, null);
       if (!y || (!dans.length && relais[0]?.r <= y.r)) { if (!relais.length) return; pos = u(relais[0].r); continue; }
       choisis.push(y); pos = u(y.r);
@@ -948,7 +960,7 @@ function calc() {
     for (let i = 0; i < 10; i++) {
       prof = besoinsSortie(); // les pauses décalent aussi les heures chaudes et fraîches
       const n = km ? proposerArrets(cap, prof.eau, rPor, Math.max(1, +pf.pmax || 20), exclus) : [], pareil = n.map(x => x.cle).join() === candUtiles.map(x => x.cle).join();
-      candUtiles = n; const fermes = n.filter(x => !x.eau && ouvertPassage(x, tempsA(x.km)) === false); fermes.forEach(x => exclus.add(x.cle));
+      candUtiles = n; const fermes = n.filter(x => !x.eau && ouvertPassage(x, tempsA(x.km)) === false); fermes.forEach(x => exclus.add(x.cle)); n.forEach(x => { const o = x.eau && lieuOsm(x.cle); if (o && eauFermee(o, tempsA(x.km))) { exclus.add(x.cle); fermes.push(x); } });
       if (pareil && !fermes.length) break;
     }
   }
@@ -1066,6 +1078,9 @@ function renderPlan(pr, b, prof, C, p, pris, sale, gH) {
     if (achat) L.push(`Achète ${por(achat)}${dont(s.manger)}.`);
     if (s.tient) L.push(s.tient);
     if (s.resto && !L.length) L.push(`Repas assis${s.nom ? ' : ' + esc(s.nom) : ''}.`);
+    if (o && s.remplir && eauPeuSure(o)) { const x = secoursEau(o), sec = pr.stops.filter(y => y.km < s.km && y.secKm).at(-1)?.secKm; L.push(`${o.type === 'cim' ? 'Lis le panneau : l\'eau est parfois non potable. ' : ''}${x ? `S'il n'y a pas d'eau : ${lienCarte(x, `${x.quoi.toLowerCase()} au km ${fr(x.km, 0)}`)} (${x.km - o.km < 1.5 ? 'tout près' : `${fr(x.km - o.km, 0)} km plus loin`}${etatLieu(x) && etatLieu(x) !== 'ouvert' ? `, ${etatLieu(x)}` : ''}).${sec && x.km > sec ? ` Tu serais à sec au km ${fr(sec, 0)}, avant d'y arriver : économise l'eau jusqu'ici.` : ''}` : 'Rien d\'autre de connu dans les 40 km suivants : garde de l\'eau en arrivant.'}`); }
+    // un magasin où l'on achète à manger : l'eau gratuite la plus proche, s'il y en a une à 5 km
+    if (o && s.remplir && o.type === 'commerce') { const x = (sortie.osm?.points || []).filter(x => (x.type === 'eau' || x.type === 'cim') && Math.abs(x.km - o.km) <= 5 && !eauFermee(x, tempsA(x.km)) && !(x.type === 'cim' && nuitA(tempsA(x.km)))).sort((a, b) => Math.abs(a.km - o.km) + (a.type === 'cim' ? 1 : 0) - Math.abs(b.km - o.km) - (b.type === 'cim' ? 1 : 0))[0]; if (x) L.push(`Remplir sans acheter : ${lienCarte(x, `${x.quoi.toLowerCase()} au km ${fr(x.km, 0)}`)}.`); }
     if (o) L.push(...infosLieu(o));
     const type = o && o.type === 'commerce' ? o.quoi : s.resto ? 'Resto' : s.cim ? 'Cimetière' : s.type === 'eau' ? "Point d'eau" : s.ferme ? 'Commerce fermé' : 'Magasin';
     etapes.push({ titre: `Km ${fr(s.km, 0)} · ${esc(type)}`, meta: heureA(s.t) + (infos ? ' · ' + infos : ''), s, o, resume: [s.remplir ? `Remplir ${fr(s.litres)} L` : '', achat ? `${achat} portions` : ''].filter(Boolean).join(' + ') || (s.resto ? 'Repas' : 'Pause'), lignes: L, t: s.t });
@@ -1365,8 +1380,8 @@ const OSM_TYPES = [
   ['resto', t => t.amenity === 'restaurant', 'Restaurant'],
   ['resto', t => t.amenity === 'fast_food', 'Restauration rapide'],
   ['resto', t => t.amenity === 'cafe' || t.amenity === 'bar', 'Café'],
-  ['cim', t => t.landuse === 'cemetery' || t.amenity === 'grave_yard', 'Cimetière'],
-  ['eau', t => (t.amenity === 'drinking_water' || t.amenity === 'water_point' || t.man_made === 'water_tap' || t.amenity === 'fountain') && t.drinking_water !== 'no', 'Point d\'eau'],
+  ['cim', t => (t.landuse === 'cemetery' || t.amenity === 'grave_yard') && t.drinking_water !== 'no', 'Cimetière'],
+  ['eau', t => (t.amenity === 'drinking_water' || t.amenity === 'water_point' || t.man_made === 'water_tap' || t.amenity === 'fountain') && t.drinking_water !== 'no' && !/^(private|no)$/.test(t.access || ''), 'Point d\'eau'],
   ['commerce', t => t.shop === 'bakery', 'Boulangerie'],
   ['commerce', t => t.shop === 'supermarket', 'Supermarché'],
   ['commerce', t => t.shop === 'convenience' || t.shop === 'general', 'Supérette'],
@@ -1561,7 +1576,7 @@ function renderOsm() {
     (r.vide ? `<p class="hint">${[r.avant ? `Dernier ouvert avant : km ${fr(r.avant.km, 0)}.` : '', r.apres ? `Premier après : km ${fr(r.apres.km, 0)}.` : ''].filter(Boolean).join(' ')}</p>` : '') + r.lieux.map(o => ligneLieu(o, 'data-choisir')).join('')).join('') + autresLieux(A, 'data-choisir');
 }
 const autresLieux = (L, attr) => L.length ? `<details class="autres"><summary>${L.length > 1 ? `Les ${L.length} autres lieux` : 'Un autre lieu'}</summary>${L.map(o => attr === 'data-dormir' ? ligneDodo(o) : ligneLieu(o, attr)).join('')}</details>` : '';
-const etatLieu = o => { if (o.type === 'cim') return 'eau probable'; if (o.type === 'eau') return enHiver() ? 'souvent coupé en hiver' : ''; if (douteux(o)) return 'boutique à vérifier'; const v = ouvertPassage(o, tempsA(o.km)); return v === true ? 'ouvert' : v === false ? (o.oh ? 'fermé à ton passage' : 'sans doute fermé (nuit)') : 'horaires à vérifier'; };
+const etatLieu = o => { if (o.type === 'cim' || o.type === 'eau') { const t = tempsA(o.km); return [eauFermee(o, t) ? 'fermé à ton passage' : '', o.type === 'cim' ? 'eau probable' : '', enHiver() ? 'souvent coupée en hiver' : '', o.type === 'cim' && !o.oh && nuitA(t) ? 'portail peut-être fermé la nuit' : ''].filter(Boolean).join(', '); } if (douteux(o)) return 'boutique à vérifier'; const v = ouvertPassage(o, tempsA(o.km)); return v === true ? 'ouvert' : v === false ? (o.oh ? 'fermé à ton passage' : 'sans doute fermé (nuit)') : 'horaires à vérifier'; };
 document.addEventListener('click', e => { const b = e.target.closest?.('.osmgo, [data-cherche]'); if (b) chercherOsm(b.dataset.cherche ? +b.dataset.cherche : null); });
 $('osmresto').addEventListener('click', e => { const c = e.target.dataset?.choisir; if (c) choisirLieu(c); });
 document.addEventListener('click', e => { const v = e.target.dataset?.dodoh; if (v == null) return; Store.set('profil', { ...S().profil, dodoH: +v }); renderArrets(); calc(); });
@@ -1584,7 +1599,7 @@ function retirerArret(s) {
   toast(manquesPlan().length > avant ? 'Arrêt retiré, mais il te manquera de quoi tenir : regarde en rouge.' : 'Arrêt retiré.', undo);
 }
 // Une ligne de lieu à choisir : km, nom, heure de passage, état, distance à la trace, lien vers la carte
-const lienCarte = o => `<button type="button" class="lien" data-voir="${esc(cleO(o))}">carte</button>`;
+const lienCarte = (o, mot = 'carte') => `<button type="button" class="lien" data-voir="${esc(cleO(o))}">${esc(mot)}</button>`;
 /* Horaires OpenStreetMap écrits en français : « Mo-Sa 08:00-19:30; Su off » → « lun–sam 8 h–19 h 30 · dim fermé ». Un mot inconnu reste tel quel. */
 const HOR_MOTS = { Mo: 'lun', Tu: 'mar', We: 'mer', Th: 'jeu', Fr: 'ven', Sa: 'sam', Su: 'dim', PH: 'jours fériés', SH: 'vacances scolaires', off: 'fermé', closed: 'fermé', open: 'ouvert', Jan: 'janv.', Feb: 'févr.', Mar: 'mars', Apr: 'avr.', May: 'mai', Jun: 'juin', Jul: 'juil.', Aug: 'août', Sep: 'sept.', Oct: 'oct.', Nov: 'nov.', Dec: 'déc.', sunrise: 'lever du soleil', sunset: 'coucher du soleil', week: 'semaine' };
 const horairesFr = oh => !oh ? '' : oh.trim() === '24/7' ? '24 h/24, 7 j/7' : oh.replace(/(\d\d?):(\d\d)/g, (_, h, m) => `${+h} h${m === '00' ? '' : ' ' + m}`).replace(/[A-Za-z]+/g, (w, i, t) => w === 'h' ? w : HOR_MOTS[w] ?? w).replace(/\s*-\s*/g, '–').replace(/\s*(;|\|\|)\s*/g, ' · ').replace(/,\s*/g, ', ').replace(/ · $/, '');
@@ -1603,8 +1618,8 @@ const ligneLieu = (o, attr, plus) => `<div class="dodo"><span><b>km ${fr(o.km, 0
 /* 4.8 (Vianney) : quand on est à sec, les vrais lieux de la route, dans les 10 km avant et après. Ceux d'avant d'abord ;
    rien dans les 10 km avant : on remonte jusqu'à l'arrêt précédent. Fermés au passage et pompes automatiques écartés. Au plus 2 par tranche de 3 km. */
 function lieuxManque(s, m) {
-  const pris = new Set(dernierCalc?.pr?.stops.map(x => x.cle)), n = {}, bon = o => (m.eau ? ['eau', 'cim', 'commerce', 'resto'] : ['commerce', 'resto']).includes(o.type) && !pris.has(cleO(o)) && !douteux(o) && (o.ecart ?? 0) <= 1 && o.km > s.km + 1 && o.km < m.a - 0.5 && (o.type === 'eau' || o.type === 'cim' || ouvertPassage(o, tempsA(o.km)) !== false);
-  const L = (sortie.osm?.points || []).filter(bon), rang = o => Math.abs(o.km - m.sec) + 5 * (o.ecart || 0) + (o.type === 'cim' || o.type === 'resto' ? 3 : 0);
+  const pris = new Set(dernierCalc?.pr?.stops.map(x => x.cle)), n = {}, bon = o => (m.eau ? ['eau', 'cim', 'commerce', 'resto'] : ['commerce', 'resto']).includes(o.type) && !pris.has(cleO(o)) && !douteux(o) && (o.ecart ?? 0) <= 1 && o.km > s.km + 1 && o.km < m.a - 0.5 && (o.type === 'eau' || o.type === 'cim' ? !eauFermee(o, tempsA(o.km)) : ouvertPassage(o, tempsA(o.km)) !== false);
+  const L = (sortie.osm?.points || []).filter(bon), rang = o => Math.abs(o.km - m.sec) + 5 * (o.ecart || 0) + (m.eau ? { eau: 0, cim: 1.5, commerce: 12, resto: 15 }[o.type] : o.type === 'resto' ? 3 : 0);
   const garder = (X, max) => X.sort((a, b) => rang(a) - rang(b)).filter(o => { const c = Math.floor(o.km / 3); n[c] = (n[c] || 0) + 1; return n[c] <= 2; }).slice(0, max).sort((a, b) => a.km - b.km);
   const tot = L.filter(o => o.km <= m.sec), pres = tot.filter(o => o.km >= m.sec - 10);
   return { avant: garder(pres.length ? pres : tot, 5), loin: !pres.length && tot.length > 0, apres: garder(L.filter(o => o.km > m.sec && o.km <= m.sec + 10), 3) };
@@ -1692,9 +1707,9 @@ function choixManque(s, m) {
 // Lieux voisins pour « Changer » : les plus proches, au plus 2 par tranche de 3 km ; seulement des commerces si on doit y acheter à manger
 function voisins(s) {
   const St = dernierCalc.pr.stops, pris = new Set(St.map(x => x.cle)), n = {}, avant = St.filter(x => x.km < s.km && x.secKm).at(-1);
-  const max = avant && avant.secKm > s.km ? avant.secKm : Infinity; // pas plus loin que l'eau de l'arrêt précédent
+  const max = avant && avant.secKm > s.km ? avant.secKm : Infinity, ecart = o => Math.abs(o.km - s.km) + (!(s.manger?.n > 0) && o.type === 'commerce' ? 10 : 0); // pas plus loin que l'eau de l'arrêt précédent
   return (sortie.osm?.points || []).filter(o => ['eau', 'cim', 'commerce'].includes(o.type) && !pris.has(cleO(o)) && Math.abs(o.km - s.km) <= 25 && o.km <= max && (!(s.manger?.n > 0) || o.type === 'commerce'))
-    .sort((a, b) => Math.abs(a.km - s.km) - Math.abs(b.km - s.km)).filter(o => { const c = Math.floor(o.km / 3); n[c] = (n[c] || 0) + 1; return n[c] <= 2; }).slice(0, 8).sort((a, b) => a.km - b.km);
+    .sort((a, b) => ecart(a) - ecart(b)).filter(o => { const c = Math.floor(o.km / 3); n[c] = (n[c] || 0) + 1; return n[c] <= 2; }).slice(0, 8).sort((a, b) => a.km - b.km);
 }
 $('rplan').addEventListener('toggle', e => { const n = e.target.dataset?.n; if (n && e.target.isConnected) nuitOuverte = e.target.open ? n : nuitOuverte === n ? null : nuitOuverte; }, true);
 $('rplan').addEventListener('click', e => {
