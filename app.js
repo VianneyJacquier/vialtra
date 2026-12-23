@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '4.15';
+const VERSION = '4.16';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -639,7 +639,7 @@ function renderAccueil() {
    où manger et l'export GPS sont des vignettes repliées dessous. */
 function renderArrets() {
   majCarte();
-  renderExport(); renderOsm();
+  renderExport(); renderOsm(); renderFiche();
   const P = sortie.osm?.points, nb = t => (P || []).filter(o => o.type === t).length, pris = t => (P || []).filter(o => o.type === t && o.ok).length;
   $('arsans').hidden = !!sortie.gpx?.pts || !chrono() || manquesPlan().length > 0; // l'alerte le dit déjà
   $('ajbox').hidden = !chrono();
@@ -1755,6 +1755,125 @@ renderOsm();
 /* Ma sortie : ouverte tant qu'elle est vide, repliée en une ligne une fois remplie */
 if (!sortieOnglet()) ouvrirBloc(sortie.remplie ? null : 'sortie');
 $('svalide').addEventListener('click', () => { if (sortie.valide) return; sortie.remplie = true; sortie.valide = true; memoSortie(); majValide(); if (sortieOnglet()) { location.hash = '#checklist'; return; } ouvrirBloc(null); $('sortie').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+
+/* ---------- 4.16 (Vianney) : la fiche de route, une ou plusieurs images à garder dans ses photos pour ne pas ouvrir l'appli en roulant.
+   Les arrêts du plan en plein ; en pointillé, ce qu'on peut trouver en plus : un lieu pour manger par créneau de 3 h, deux pour dormir par nuit. ---------- */
+var fiche = { urls: [], blobs: [], n: 0 };
+const nomCourt = o => o.nom.replace(/ \([^)]*\)$/, '');
+// Horaires du jour de passage seulement (« 7 h–13 h, 15 h–19 h 30 ») ; '' si inconnus ou illisibles
+function plagesJour(oh, d) {
+  const R = []; let de = null;
+  for (let m = 0; m <= 1440; m += 5) {
+    const v = m < 1440 ? ouvertA(oh, new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, m)) : false; if (v === null) return '';
+    if (v && de === null) de = m; else if (!v && de !== null) { R.push([de, m]); de = null; }
+  }
+  const h = m => `${Math.floor(m / 60)} h${m % 60 ? ' ' + String(m % 60).padStart(2, '0') : ''}`;
+  return R.map(([a, b]) => `${h(a)}–${h(b)}`).join(', ');
+}
+function ouvertureFiche(o, t) {
+  if (o.h24) return 'Ouvert 24 h/24';
+  const v = ouvertPassage(o, t), p = o.oh ? plagesJour(o.oh, new Date(debutSortie().getTime() + t * 3600e3)) : '';
+  if (v === false) return `${o.oh ? 'Fermé' : 'Sans doute fermé'} à ton passage${p ? ` (${p})` : ''}`;
+  return p ? `Ouvert ${p}` : 'Horaires à vérifier';
+}
+function lignesFiche() {
+  const c = chrono(), pr = dernierCalc?.pr; if (!c || !pr) return [];
+  const L = [], tel = o => (o.tel || '').split(/[;,\/]/)[0].trim(), P = sortie.osm?.points || [];
+  pr.stops.forEach(s => {
+    (s.manque || []).forEach(m => L.push({ km: m.sec, t: c.tA(m.sec), alerte: true, nom: m.eau ? "À sec d'eau" : 'Plus rien à manger', faire: s.manque && m.a >= c.km - 0.5 ? "Rien de prévu avant l'arrivée" : `Prochain arrêt prévu : km ${fr(m.a, 0)}` }));
+    if (s.type === 'depart' || s.type === 'arrivee') return;
+    const achat = s.manger?.n || 0, o = s.cle ? lieuOsm(s.cle) : null; if (s.cand && !s.remplir && !achat) return;
+    const past = (s.fill || []).reduce((t, { x, v }) => t + (typeCt(x) === 'elec' ? ppPlein(x, v) : 0), 0);
+    const faire = [s.remplir ? `Remplir ${fr(s.litres)} L${past ? ` + ${nbPast(past)} pastille${past > 1 ? 's' : ''}` : ''}` : '', achat ? `Acheter ${achat} portion${achat > 1 ? 's' : ''}` : ''].filter(Boolean).join('\n');
+    let info = '';
+    if (o && (o.type === 'eau' || o.type === 'cim')) { const x = eauPeuSure(o) && secoursEau(o); info = [etatLieu(o), x ? `sinon km ${fr(x.km, 0)}` : ''].filter(Boolean).join(', '); info = info && info[0].toUpperCase() + info.slice(1); }
+    else if (o) info = douteux(o) ? 'Boutique à vérifier' : ouvertureFiche(o, s.t);
+    else if (s.ferme) info = 'Sans doute fermé à ton passage';
+    L.push({ km: s.km, t: s.t, types: [s.eauDispo && !s.resto ? 'boire' : '', s.type === 'commerce' && !s.ferme ? 'manger' : ''].filter(Boolean), nom: o ? nomCourt(o) : noms[Math.round(s.km)] || (s.type === 'eau' ? "Point d'eau" : 'Magasin'), faire, info });
+  });
+  siestesPlacees().forEach(s => { const m = s.min ?? (+{ ...PROFIL_DEFAUT, ...S().profil }.sieste || 0), o = P.find(x => x.type === 'dodo' && x.ok && Math.abs(x.km - s.km) < 3);
+    L.push({ km: s.km, t: s.h + 0.01, types: ['dormir'], nom: o ? nomCourt(o) : m >= 60 ? 'Dormir' : 'Sieste', faire: m >= 60 ? hm(m / 60) + ' de sommeil' : `${fr(m, 0)} min`, info: o ? tel(o) : '' }); });
+  if (P.length) {
+    const repas = L.filter(x => x.types?.includes('manger')).map(x => x.t), vus = new Set();
+    const plus = (o, type) => { const t = tempsA(o.km); if (vus.has(cleO(o))) return; vus.add(cleO(o)); L.push({ km: o.km, t, option: true, types: [type], nom: nomCourt(o), info: type === 'dormir' ? tel(o) : ouvertureFiche(o, t) }); };
+    repasRoute().forEach(r => {
+      if (r.vide) return r.lieux.forEach(o => { if (!repas.some(t => Math.abs(t - tempsA(o.km)) < 1)) plus(o, 'manger'); }); // la nuit : dernier ouvert avant, premier après
+      if (repas.some(t => Math.abs(t - r.de) <= REPAS_H / 2)) return;
+      plus([...r.lieux].sort((a, b) => (ouvertPassage(b, tempsA(b.km)) === true) - (ouvertPassage(a, tempsA(a.km)) === true) || Math.abs(tempsA(a.km) - r.de) - Math.abs(tempsA(b.km) - r.de))[0], 'manger');
+    });
+    couchers().forEach(n => dodosNuit(n).choix.sort((a, b) => !!b.tel - !!a.tel || Math.abs(tempsA(a.km) - n.cible) - Math.abs(tempsA(b.km) - n.cible)).slice(0, 2).forEach(o => plus(o, 'dormir')));
+  }
+  return L.sort((a, b) => a.km - b.km || a.t - b.t);
+}
+// Noir sur blanc : ce qui se lit le mieux en plein soleil, et s'imprime. 1080 px de large = un écran de téléphone ; 2 160 px de haut au plus.
+const COUL_FICHE = { boire: ['BOIRE', '#1257c4'], manger: ['MANGER', '#b23c00'], dormir: ['DORMIR', '#6338b8'] };
+function dessinerFiche() {
+  const W = 1080, HMAX = 2160, TETE = 170, PIED = 84, X = 270, D = W - 40, L = lignesFiche(), c = chrono(), police = (g, t) => `${g} ${t}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`;
+  if (!L.length) return [];
+  const m = document.createElement('canvas').getContext('2d');
+  const couper = (x, txt, f, large, max) => { // au plus « max » lignes, puis « … »
+    x.font = f; const R = ['']; for (const w of txt.split(' ')) { const e = R.at(-1) ? R.at(-1) + ' ' + w : w; if (x.measureText(e).width <= large || !R.at(-1)) R[R.length - 1] = e; else R.push(w); }
+    if (R.length > max) R.splice(max - 1, Infinity, R.slice(max - 1).join(' '));
+    return R.map(r => { if (x.measureText(r).width <= large) return r; while (r && x.measureText(r + '…').width > large) r = r.slice(0, -1); return r.trimEnd() + '…'; }); };
+  L.forEach(l => {
+    l.txt = [...couper(m, l.nom, police(700, 46), D - X, l.option ? 1 : 2).map(t => [t, police(700, 46), l.alerte ? '#b3200c' : '#000', 54]),
+      ...(l.faire ? l.faire.split('\n').flatMap(f => couper(m, f, police(600, 42), D - X, 2)).map(t => [t, police(600, 42), '#000', 52]) : []),
+      ...(l.info ? couper(m, l.info, police(500, 38), D - X, 2).map(t => [t, police(500, 38), /fermé/i.test(l.info) ? '#b3200c' : '#333', 48]) : [])];
+    l.h = 22 + (l.alerte ? 0 : 62) + l.txt.reduce((t, x) => t + x[3], 0) + 22;
+  });
+  const couperPages = lim => { const R = [[]]; let h = 0; L.forEach(l => { if (h + l.h > lim && R.at(-1).length) { R.push([]); h = 0; } R.at(-1).push(l); h += l.h; }); return R; };
+  const lim = HMAX - TETE - PIED; let pages = couperPages(lim); // autant de pages, mais remplies pareil : pas de dernière page avec une seule ligne
+  for (let x = lim - 40; x > 400; x -= 40) { const p = couperPages(x); if (p.length > pages.length) break; pages = p; }
+  const HT = Math.max(...pages.map(p => p.reduce((t, l) => t + l.h, 0)));
+  return pages.map((p, i) => {
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = TETE + HT + PIED; const x = cv.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, W, cv.height); x.fillStyle = '#0E1A1F'; x.fillRect(0, 0, W, TETE); x.textBaseline = 'alphabetic';
+    x.fillStyle = '#C8F169'; x.font = police(800, 58); x.fillText(pages.length > 1 ? `Km ${i ? fr(p[0].km, 0) : 0} à ${fr(i < pages.length - 1 ? pages[i + 1][0].km : c.km, 0)}` : `${fr(c.km, 0)} km`, 40, 76);
+    if (pages.length > 1) { x.textAlign = 'right'; x.fillText(`${i + 1}/${pages.length}`, D, 76); x.textAlign = 'left'; }
+    x.fillStyle = '#fff'; x.font = police(500, 38); x.fillText(couper(x, `Départ ${heureA(0)}, arrivée ${heureA(c.total)}${pages.length > 1 ? `, ${fr(c.km, 0)} km` : ''}`, police(500, 38), D - 40, 1)[0], 40, 134);
+    let y = TETE;
+    p.forEach((l, j) => {
+      if (l.alerte) { x.fillStyle = '#ffe6e0'; x.fillRect(0, y, W, l.h); }
+      if (j) { x.fillStyle = '#9aa5a2'; x.fillRect(0, y - 1, W, 3); }
+      x.fillStyle = l.alerte ? '#b3200c' : l.option ? '#444' : '#000'; x.font = police(l.option ? 600 : 800, 80); const k = fr(l.km, 0); x.fillText(k, 40, y + 92, X - 60);
+      x.font = police(500, 34); x.fillText('km', 42, y + 134);
+      let yy = y + 22;
+      const heure = () => { x.textAlign = 'right'; x.fillStyle = '#333'; x.font = police(600, 38); x.fillText(heureA(l.t), D, y + 62); x.textAlign = 'left'; };
+      if (!l.alerte) {
+        let px = X; (l.types || []).forEach(t => { const [mot, coul] = COUL_FICHE[t]; x.font = police(800, 32); const w = x.measureText(mot).width + 36; x.beginPath(); x.roundRect(px + 2, yy + 2, w, 46, 12);
+          if (l.option) { x.strokeStyle = coul; x.lineWidth = 4; x.setLineDash([10, 7]); x.stroke(); x.setLineDash([]); x.fillStyle = coul; } else { x.fillStyle = coul; x.fill(); x.fillStyle = '#fff'; }
+          x.fillText(mot, px + 20, yy + 37); px += w + 14; }); heure(); yy += 62;
+      }
+      l.txt.forEach(([t, f, coul, h]) => { x.font = f; x.fillStyle = coul; x.fillText(t, X, yy + h * 0.78); yy += h; });
+      y += l.h;
+    });
+    x.fillStyle = '#9aa5a2'; x.fillRect(0, cv.height - PIED, W, 3); x.fillStyle = '#444'; x.font = police(500, 28);
+    x.fillText(`${L.some(l => l.option) ? 'Pointillé : lieu possible, hors plan. ' : ''}Fiche du ${jourFr(today()).replace(/\.$/, '')}. Lieux © OpenStreetMap.`, 40, cv.height - 30, W - 80);
+    return cv;
+  });
+}
+// Ce qui rend une fiche déjà enregistrée périmée : un arrêt, une quantité ou une heure de passage (à la demi-heure) qui change
+const signeFiche = () => { const pr = dernierCalc?.pr; return pr ? JSON.stringify([debutSortie().getTime(), ...pr.stops.filter(s => !s.cand || s.remplir || s.manger?.n > 0).map(s => [Math.round(s.km), Math.round(s.t * 2), Math.round((s.remplir ? s.litres : 0) * 2), s.manger?.n || 0]), $('cafsieste').value]) : ''; };
+function renderFiche() {
+  const d = $('fichebox'), signe = signeFiche(), vieille = !!sortie.fiche && sortie.fiche !== signe; d.hidden = !lignesFiche().length;
+  d.classList.toggle('vide', vieille); d.querySelector('summary span').textContent = vieille ? 'À réenregistrer' : sortie.fiche ? 'Enregistrée' : 'Km, boire, manger, dormir';
+  if (d.hidden || !d.open) return;
+  const n = ++fiche.n, C = dessinerFiche();
+  Promise.all(C.map(cv => new Promise(ok => cv.toBlob(ok, 'image/png')))).then(B => {
+    if (n !== fiche.n) return; // le plan a encore changé entre-temps
+    fiche.urls.forEach(u => URL.revokeObjectURL(u)); fiche.blobs = B; fiche.urls = B.map(b => URL.createObjectURL(b)); fiche.signe = signe;
+    $('ficheimgs').innerHTML = fiche.urls.map((u, i) => `<img src="${u}" width="${C[i].width}" height="${C[i].height}" alt="Fiche de route, image ${i + 1} sur ${B.length}">`).join('');
+    $('fichego').textContent = B.length > 1 ? `Enregistrer les ${B.length} images` : "Enregistrer l'image"; $('fichego').disabled = false;
+  });
+}
+$('fichebox').addEventListener('toggle', renderFiche);
+$('fichego').addEventListener('click', async () => {
+  const F = fiche.blobs.map((b, i) => new File([b], `vialtra-fiche-${$('sdate').value || today()}${fiche.blobs.length > 1 ? `-${i + 1}` : ''}.png`, { type: 'image/png' })); if (!F.length) return;
+  // iPhone : seul le partage propose « Enregistrer l'image ». Android : un téléchargement apparaît tout seul dans la galerie.
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent) && navigator.canShare?.({ files: F })) { try { await navigator.share({ files: F }); } catch (e) { return; } }
+  else for (const f of F) { const a = document.createElement('a'), u = URL.createObjectURL(f); a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); await new Promise(ok => setTimeout(ok, 400)); }
+  sortie.fiche = fiche.signe; memoSortie(); renderFiche(); toast(F.length > 1 ? `${F.length} images enregistrées.` : 'Image enregistrée.');
+});
 
 /* ---------- Notes ---------- */
 let noteEdit = null;
