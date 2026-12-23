@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '3.98';
+const VERSION = '3.99';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -90,7 +90,7 @@ const CONTENANTS_DEFAUT = [{ id: 'c1', nom: 'Bidon', ml: 950, n: 2, sel: true },
 const PROFIL_DEFAUT = { pmax: 20, caftype: 'gel100', prenom: '', transp: 'moyen', selv: 'parfois', pcy: '', pvel: '', typev: 'gravel', pneu: '', jint: 25, diam: 622, jante: 'crochet', carc: 'standard', glu: 60, mgp: 750, nomp: '', pb: 2, gp: 30, fermnuit: 'oui', cafnom: '', cafmg: 100, cafdebut: 6, cafint: 4, cafmax: 400, cafhab: 'non', lum_av: '', lum_ar: '', lum_fr: '', mind: 5, fat: 5, arrc: 15, arre: 5, sieste: 20 };
 
 // Modèle de checklist ultra-vélo. o = oui, p = optionnel, n = non ; [catégorie, élément, entraînement, course, conditions]
-// Conditions (au moins une doit être vraie) : froid, tempere, chaud, pluie, nuit, long (plus de 8 h). Sans condition : toujours.
+// Conditions (au moins une doit être vraie) : froid, tempere, chaud, nuit, long (plus de 8 h). Sans condition : toujours.
 // les id gardent l'ancien nom de catégorie, pour ne pas perdre les cases cochées
 const ANCIEN_NOM = { 'Vêtements en sac': 'Couches d’appoint' };
 // éléments déplacés ou renommés : on garde leur id d'origine
@@ -121,10 +121,10 @@ const SPORT_ITEM = (cat, nom) => ['Réparation', 'Pièces et entretien', 'Contr�
 const DETAIL_ITEM = { 'Petite trousse de soins': 'Pansements, compresses · Biseptine (désinfectant) · Doliprane (paracétamol) · Imodium (lopéramide) · Gaviscon (anti-acide) · Nok (anti-frottement)' };
 const MODELE = remonteElec([
   ['Réparation','6 mèches de rechange','o','o'],['Réparation','Chambre à air TPU','o','o'],['Réparation','2 démonte-pneus','o','o'],['Réparation','Multi-outil','o','o'],['Réparation','1 attache rapide','o','o'],['Réparation','Rustine de pneu','p','o'],['Réparation','2 paires de gants jetables','p','o'],
-  ['Pièces et entretien','Patte de dérailleur de rechange','o','o'],['Pièces et entretien','Plaquettes de frein de rechange','n','o'],['Pièces et entretien','30-60 ml de liquide préventif','n','p'],['Pièces et entretien','Démonte-obus','n','p'],['Pièces et entretien','Lubrifiant chaîne conditions humides (15-30 ml)','p','o',['pluie','long']],['Pièces et entretien','Chiffon microfibre','p','o',['pluie','long']],['Pièces et entretien','4 colliers Rilsan','o','o'],['Pièces et entretien','2 m de chatterton enroulé sur la pompe','o','o'],
+  ['Pièces et entretien','Patte de dérailleur de rechange','o','o'],['Pièces et entretien','Plaquettes de frein de rechange','n','o'],['Pièces et entretien','30-60 ml de liquide préventif','n','p'],['Pièces et entretien','Démonte-obus','n','p'],['Pièces et entretien','Lubrifiant chaîne conditions humides (15-30 ml)','p','o',['long']],['Pièces et entretien','Chiffon microfibre','p','o',['long']],['Pièces et entretien','4 colliers Rilsan','o','o'],['Pièces et entretien','2 m de chatterton enroulé sur la pompe','o','o'],
   ['Contrôle avant départ','Pression des pneus','o','o'],['Contrôle avant départ','Niveau de liquide préventif','n','o'],['Contrôle avant départ','Usure plaquettes','p','o'],['Contrôle avant départ','Batterie du dérailleur à 100 %','o','o'],['Contrôle avant départ','Piles ou batteries des manettes','o','o'],['Contrôle avant départ','Serrage potence','p','o'],['Contrôle avant départ','Serrage prolongateurs','p','o'],['Contrôle avant départ','Serrage collier de selle','p','o'],['Contrôle avant départ','Fixation des sacoches','p','o'],['Contrôle avant départ','Transmission nettoyée et lubrifiée la veille','p','o'],
   ['Vêtements portés','Cuissard (meilleure peau de chamois)','o','o'],['Vêtements portés','Sous-maillot','o','o'],['Vêtements portés','Maillot','o','o'],['Vêtements portés','Tour de cou','o','o'],['Vêtements portés','Gants','o','o'],['Vêtements portés','Chaussettes','o','o'],['Vêtements portés','Casque','o','o'],['Vêtements portés','Lunettes','o','o'],['Vêtements portés','Manchettes','o','o',['tempere']],['Vêtements portés','Sous-maillot mérinos (à la place du fin)','o','o',['froid']],['Vêtements portés','Jambières ou collant','o','o',['froid']],['Vêtements portés','Gants chauds','o','o',['froid']],['Vêtements portés','Couvre-chaussures','o','o',['froid']],['Vêtements portés','Bonnet sous le casque','p','o',['froid']],['Vêtements portés','Casquette sous le casque','p','p',['chaud']],['Vêtements portés','Crème solaire','o','o',['chaud']],
-  ['Vêtements en sac','Veste imperméable','o','o',['pluie','froid','nuit','long']],['Vêtements en sac','Chaussettes sèches','p','o',['pluie','long']],['Vêtements en sac','Crème de chamois en tube de voyage','n','o',['long']],['Vêtements en sac','Doudoune synthétique légère (nuit sous 8 °C)','n','p',['froid']],
+  ['Vêtements en sac','Veste imperméable','o','o'],['Vêtements en sac','Chaussettes sèches','p','o',['long']],['Vêtements en sac','Crème de chamois en tube de voyage','n','o',['long']],['Vêtements en sac','Doudoune synthétique légère (nuit sous 8 °C)','n','p',['froid']],
   ['Électronique','GPS chargé, trace GPX chargée et vérifiée','o','o'],['Électronique','Montre chargée, suivi en direct activé et lien envoyé','o','o'],['Électronique','Téléphone chargé, cartes hors ligne','o','o'],['Électronique','Lumière avant ≥ 800 lumens','o','o',['nuit']],['Électronique','Lumière arrière','o','o'],['Électronique','Lumière arrière de secours','o','o',['nuit','long']],['Électronique','Lampe frontale','n','o',['nuit']],['Électronique','Batterie de dérailleur de rechange chargée','p','o'],['Électronique','Power bank 10 000 mAh minimum','p','o',['long']],['Électronique','Câbles pour tout recharger','p','o',['long']],['Électronique','Adaptateur secteur multi-ports USB','n','p',['long']],['Électronique','Chargeur de batterie de dérailleur','n','p',['long']],['Électronique','Mini-pompe','o','o'],
   ['Vêtements portés','Gilet réfléchissant (obligatoire la nuit hors agglomération)','o','o',['nuit']],['Sécurité et papiers','Couverture de survie','p','o'],['Sécurité et papiers','Petite trousse de soins','o','o'],['Sécurité et papiers','Carte bancaire','o','o'],['Sécurité et papiers','Un peu de liquide','o','o'],['Sécurité et papiers','Pièce d’identité','o','o'],['Sécurité et papiers','Carte vitale','o','o'],['Sécurité et papiers','Numéro d’urgence de l’organisation','n','o'],
   ['Sommeil','Masque de sommeil pour les micro-siestes','n','o',['nuit']],
@@ -197,7 +197,7 @@ const Store = (() => {
       const d = JSON.parse(txt);
       if (d.format !== 'ultra-carnet') throw new Error('ce fichier ne vient pas de ce carnet.');
       const n = vide();
-      for (const k of ['liste', 'coches', 'mode', 'velo', 'pressions', 'profil', 'menu', 'velos', 'veloActif', 'chaussures', 'v27', 'v36', 'hist', 'propVu']) if (d[k] != null) n[k] = d[k];
+      for (const k of ['liste', 'coches', 'mode', 'velo', 'pressions', 'profil', 'menu', 'velos', 'veloActif', 'chaussures', 'v27', 'v36', 'v399', 'hist', 'propVu']) if (d[k] != null) n[k] = d[k];
       (d.notes || []).forEach(x => x?.id && (n.notes[x.id] = x));
       (d.entretien || []).forEach(x => x?.id && (n.entretien[x.id] = x));
       n.init = true; S = n; save();
@@ -244,6 +244,13 @@ if (S().init && (S().liste || []).some(i => DOUBLON_V1.test(i.nom || ''))) Store
 if (S().init && (S().liste || []).some(i => DOUBLON_CT.test(i.nom || ''))) Store.set('liste', S().liste.filter(i => !DOUBLON_CT.test(i.nom || '')));
 if (S().init && (S().liste || []).some(i => i.entr !== i.course)) Store.set('liste', S().liste.map(unMode)); // 3.50
 if (S().init && S().menu && !S().v39) { Store.set('menu', MENU_DEFAUT.map(m => ({ ...m }))); Store.set('v39', true); } // menu personnalisé remis par défaut
+// 3.99 : plus de choix « pluie » dans Ma sortie. La veste imperméable est toujours prévue ; les autres éléments perdent seulement cette condition
+const VESTE = /^(veste|blouson)\b.*(imperm|pluie|gore)|^(veste|imperm[ée]able|k-?way)\s*$/i;
+if (S().init && !S().v399) {
+  let l = (S().liste || []).map(i => VESTE.test(i.nom || '') ? { ...i, entr: 'o', course: 'o', quand: [] } : i.quand?.includes('pluie') ? { ...i, quand: i.quand.filter(q => q !== 'pluie') } : i);
+  if (l.length && !l.some(i => VESTE.test(i.nom || ''))) l = [...l, { ...MODELE.find(m => m.nom === 'Veste imperméable') }];
+  Store.set('liste', l); Store.set('v399', true);
+}
 $('ver').textContent = VERSION;
 
 /* ---------- Toast avec annulation ---------- */
@@ -317,7 +324,7 @@ document.querySelectorAll('[data-start]').forEach(b => b.addEventListener('click
   Store.set('profil', { ...PROFIL_DEFAUT, ...S().profil, pcy: +$('w_pcy').value || '', typev: ty, ...(neuf ? { contenants: [{ id: 'c1', nom: 'Bidon', ml: 750, n: 2, sel: true }], ctVerif: true } : {}) });
   if (ACTIVITES[ty]) { sortie.terrain = ty; memoSortie(); if ($('s_terrain')) $('s_terrain').value = ty; }
   if (b.dataset.start === 'vide') edition = true;
-  Store.set('init', true);
+  Store.set('v399', true); Store.set('init', true);
   location.hash = '#accueil'; route();
 }));
 $('wimp').addEventListener('change', async e => {
@@ -397,7 +404,7 @@ function majActivite() {
   $('svelobox').hidden = !enVelo() || (S().velos || []).length < 2;
 }
 const SORTIE_KEY = 'ultra-carnet:sortie';
-let sortie = { terrain: 'gravel', pluie: false };
+let sortie = { terrain: 'gravel' };
 try { sortie = { ...sortie, ...JSON.parse(localStorage.getItem(SORTIE_KEY) || '{}') }; } catch (e) {}
 if (!ACTIVITES[sortie.terrain]) sortie.terrain = 'gravel'; // 3.86 : activité retirée → gravel
 const memoSortie = () => { try { localStorage.setItem(SORTIE_KEY, JSON.stringify(sortie)); } catch (e) {} };
@@ -407,7 +414,7 @@ function contexte() {
   const c = $('c').value;
   // 3.87 (revue) : la température la plus basse (souvent la nuit) décide aussi des vêtements chauds
   const tm = $('tmin').value === '' ? null : +$('tmin').value, cm = tm == null ? c : condTemp(tm);
-  return { fam: activite().fam, h, nuit, N, long: h > 8, pluie: !!sortie.pluie, froid: c === 'froid' || cm === 'froid', tempere: c === 'tempere' || cm === 'tempere', chaud: c === 'chaud' };
+  return { fam: activite().fam, h, nuit, N, long: h > 8, froid: c === 'froid' || cm === 'froid', tempere: c === 'tempere' || cm === 'tempere', chaud: c === 'chaud' };
 }
 /* ---------- Nuit : position du soleil (formules NOAA), calculée hors ligne.
    Il fait nuit quand le soleil est à plus de 6° sous l'horizon (fin du crépuscule civil). ---------- */
@@ -466,15 +473,15 @@ function renderNuit(N) {
   el.innerHTML = ''; return; // 3.85 : les lumières sont dans la checklist seulement
   el.innerHTML = (connues.length ? `<div class="lums">${connues.map(l => `<span class="${l.recharges ? 'alerte' : 'ok'}">${esc(l.nom)} : ${l.recharges ? `${l.recharges} recharge${l.recharges > 1 ? 's' : ''}` : '✓'}</span>`).join('')}</div>` : '');
 }
-const COND_NOM = { froid: 'froid', tempere: 'tempéré', chaud: 'chaud', pluie: 'pluie', nuit: 'nuit', long: 'plus de 8 h' };
+const COND_NOM = { froid: 'froid', tempere: 'tempéré', chaud: 'chaud', nuit: 'nuit', long: 'plus de 8 h' };
 const SPORT_ID = Object.fromEntries(MODELE.filter(m => m.sport).map(m => [m.id, m.sport]));
 const sportOk = (it, ctx) => { const s = it.sport ?? SPORT_ID[it.id]; return !s || (s === 'velo') === (ctx.fam === 'velo'); };
 const visible = (it, ctx) => sportOk(it, ctx) && (!it.quand?.length || it.quand.some(t => ctx[t]));
 function renderSortie() {
-  $('s_terrain').value = sortie.terrain; $('s_pluie').checked = !!sortie.pluie; majActivite();
+  $('s_terrain').value = sortie.terrain; majActivite();
   const x = contexte(), km = +$('km').value || 0;
   $('sortie').classList.toggle('vide', !km);
-  $('sresume').textContent = km ? `${fr(km, 0)} km · ${hm(x.h)} · ${fr(tempSortie(), 0)} °C${x.pluie ? ' · pluie' : ''}${x.nuit ? ` · ${hm(x.N.total)} de nuit` : ''}` : 'à remplir';
+  $('sresume').textContent = km ? `${fr(km, 0)} km · ${hm(x.h)} · ${fr(tempSortie(), 0)} °C${x.nuit ? ` · ${hm(x.N.total)} de nuit` : ''}` : 'à remplir';
   renderNuit(x.N); renderTemps(chrono()); if (typeof renderStuiles === 'function') { renderStuiles(); if (sAuto && SSEC.length) { sAuto = false; if (!sortie.remplie) (SSEC.find(s => resumeSortie(s.k)[1]) || SSEC[0]).c.open = true; } }
 }
 $('sf').addEventListener('input', e => {
@@ -488,7 +495,6 @@ $('sf').addEventListener('input', e => {
   if (id === 'allure') { const v = lireAllure(e.target.value); if (v) $('v').value = Math.round(v * 100) / 100; }
   if (id === 'v' && !$('allurebox').hidden) $('allure').value = ecrireAllure(+$('v').value);
   if (id === 'v' && enVelo()) sortie.vman = true;
-  if (id === 's_pluie') { sortie.pluie = e.target.checked; }
   if (id === 'temp') { $('c').value = condTemp(tempSortie()); renderSud(); }
   sortie.remplie = true; memoSortie();
   calc(); memoCalc(); renderChecklist();
@@ -675,8 +681,8 @@ function renderChecklist() {
   $('cats').hidden = edition; $('editor').hidden = !edition; $('reset').hidden = edition;
   $('editlist').innerHTML = edition ? 'Terminer' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></svg>Modifier la liste';
   if (edition) return renderEditor();
-  const pc = pressionConseillee({ ...PROFIL_DEFAUT, ...st.profil }), surf = ctx.pluie ? 'mouille' : 'sec';
-  const pression = i => enVelo() && !i.gen && /pression des pneus/i.test(i.nom) ? (pc ? ` <b class="qte">avant ${fr(pc[surf + '_av'], 2)} · arrière ${fr(pc[surf + '_ar'], 2)} bar</b> <em class="tag">${ctx.pluie ? 'mouillé' : 'sec'}</em>` : ' <em class="tag">indique ton poids dans Profil</em>') : '';
+  const pc = pressionConseillee({ ...PROFIL_DEFAUT, ...st.profil });
+  const pression = i => enVelo() && !i.gen && /pression des pneus/i.test(i.nom) ? (pc ? ` <b class="qte">avant ${fr(pc.sec_av, 2)} · arrière ${fr(pc.sec_ar, 2)} bar</b> <em class="tag">sec</em>` : ' <em class="tag">indique ton poids dans Profil</em>') : '';
   const BL = bilanLumieres(ctx.N), lum = i => { if (i.gen || !ctx.nuit) return ''; const l = BL.find(x => x.re.test(i.nom)); return !l ? '' : !l.a ? ` <em class="tag">${hm(l.besoin)} d'autonomie nécessaires</em>` : l.recharges ? ` <em class="tag alerte">${l.recharges} recharge${l.recharges > 1 ? 's' : ''}</em>` : ` <em class="tag">autonomie OK</em>`; };
   const ligne = (i, off, opt) => `<label class="item${st.coches[i.id] ? ' on' : ''}${off ? ' off' : ''}"><input type="checkbox" data-id="${esc(i.id)}"${st.coches[i.id] ? ' checked' : ''}><span>${i.gen ? i.html : esc(i.nom)}${DETAIL_ITEM[i.nom] ? `<small class="det">${DETAIL_ITEM[i.nom]}</small>` : ''}${pression(i)}${lum(i)}${i[mode] === 'p' && !opt ? '<em class="tag">optionnel</em>' : ''}${opt ? `<em class="tag">${esc(i.cat)}</em>` : ''}${off ? `<em class="tag">si ${esc(i.quand.map(t => COND_NOM[t] || t).join(' ou '))}</em>` : ''}</span></label>`;
   // Vignettes repliables : une seule ouverte à la fois (Ma sortie comprise), la vue d'ensemble reste sur un écran
@@ -723,7 +729,7 @@ const selQ = i => { const q = i.quand?.length > 1 ? i.quand.join('|') : (i.quand
 function renderEditor() {
   const its = liste(), cats = [...new Set(its.map(i => i.cat))];
   const sel = (v, k, id) => `<select data-k="${k}" data-id="${esc(id)}" aria-label="À emporter">${Object.entries(NIV).map(([c, l]) => `<option value="${c}"${v === c ? ' selected' : ''}>${l[0].toUpperCase() + l.slice(1)}</option>`).join('')}</select>`;
-  $('editor').innerHTML = `<p class="hint">Les changements s'enregistrent tout de suite. Pour chaque élément : à emporter ou non, et quand (toujours, ou seulement s'il fait froid, s'il pleut, de nuit…). L'eau et la nourriture se calculent seules.</p>` + cats.map(c => `<h2>${esc(c)}</h2>${its.filter(i => i.cat === c).map(i =>
+  $('editor').innerHTML = `<p class="hint">Les changements s'enregistrent tout de suite. Pour chaque élément : à emporter ou non, et quand (toujours, ou seulement s'il fait froid, de nuit…). L'eau et la nourriture se calculent seules.</p>` + cats.map(c => `<h2>${esc(c)}</h2>${its.filter(i => i.cat === c).map(i =>
     `<div class="edit"><input type="text" data-k="nom" data-id="${esc(i.id)}" value="${esc(i.nom)}" aria-label="Élément">${sel(i.course, 'course', i.id)}${selQ(i)}<button type="button" class="danger" data-del="${esc(i.id)}" aria-label="Supprimer ${esc(i.nom)}">✕</button></div>`).join('')}<form class="ajout" data-addcat="${esc(c)}"><input type="text" placeholder="+ Ajouter…" aria-label="Ajouter un élément dans ${esc(c)}" enterkeyhint="done"><button type="submit" class="ghost small">Ajouter</button></form>`).join('') +
     `<form class="ajout nouvcat" data-addcat=""><h2>Nouvelle catégorie</h2><div class="form"><label>Catégorie<input type="text" class="ncat" placeholder="ex. Bivouac"></label><label>Premier élément<input type="text" class="nnom" placeholder="ex. Sac de couchage"></label></div><div class="row" style="margin-top:8px"><button type="submit">Créer</button><button type="button" class="ghost" id="amod">Ajouter le modèle ultra-vélo</button></div></form>`;
 }
@@ -946,7 +952,7 @@ function calc() {
   const plate = Math.max(0, b.eauL - volE - saleL);
   const ravs = [...lireRavitos(), ...osmRavitos()].filter(r => r.km < km);
   const ctx = contexte(), act = activite();
-  $('calcresume').textContent = km ? `Ta sortie : ${fr(km, 0)} km en ${act.nom}, ${act.fam === 'pied' ? ecrireAllure(p.vitesse) + ' min/km' : fr(p.vitesse, act.fam === 'velo' ? 0 : 1) + ' km/h'} sur le plat${ch?.dpTot ? `, ${fr(ch.dpTot, 0)} m D+` : ''}, ${prof.nom}${ctx.pluie ? ', pluie' : ''}, départ ${$('cafdep').value || '08:00'}${ravs.length ? `, ${ravs.length} pause${ravs.length > 1 ? 's' : ''}` : ''}.` : 'Décris ta sortie pour voir ce qu\'il te faut.';
+  $('calcresume').textContent = km ? `Ta sortie : ${fr(km, 0)} km en ${act.nom}, ${act.fam === 'pied' ? ecrireAllure(p.vitesse) + ' min/km' : fr(p.vitesse, act.fam === 'velo' ? 0 : 1) + ' km/h'} sur le plat${ch?.dpTot ? `, ${fr(ch.dpTot, 0)} m D+` : ''}, ${prof.nom}, départ ${$('cafdep').value || '08:00'}${ravs.length ? `, ${ravs.length} pause${ravs.length > 1 ? 's' : ''}` : ''}.` : 'Décris ta sortie pour voir ce qu\'il te faut.';
   const autoKm = cap ? cap / (prof.mlH / 1000) * (ch ? ch.moy : p.vitesse) : 0;
   const bml = fr(C.bidonL * 1000, 0);
   // 3.69 : chaque gros chiffre porte son unité et son objet ; le libellé dessous précise
@@ -1235,7 +1241,7 @@ function renderTemps(c) {
   const dp = +$('dplus').value || 0, t = $('temp').value, N = nuitDer, an = activite().nom;
   const sous = N?.total ? `dont ${hm(N.total).replace(' h 00', ' h')} de nuit` : c.arrets ? `dont ${hm(c.arrets)} de pauses` : 'sans nuit';
   el.innerHTML = `<div class="sres"><span class="sr1">${esc(an.charAt(0).toUpperCase() + an.slice(1))} · ${jour(deb)}</span>
-    <div class="sr2"><b>${fr(km, 0)} km</b><span>${[dp ? fr(dp, 0) + ' m D+' : '', t !== '' ? fr(t) + ' °C' : '', $('s_pluie').checked ? 'pluie' : ''].filter(Boolean).join(' · ')}</span></div>
+    <div class="sr2"><b>${fr(km, 0)} km</b><span>${[dp ? fr(dp, 0) + ' m D+' : '', t !== '' ? fr(t) + ' °C' : ''].filter(Boolean).join(' · ')}</span></div>
     <div class="sr3"><div><b>${h2(deb)}</b><span>départ</span></div><div><b>${h2(fin)}</b><span>arrivée${autreJour ? ' ' + jour(fin) : ''}</span></div><div><b>${hm(c.total).replace(' h 00', ' h')}</b><span>${sous}</span></div></div></div>`;
 }
 
@@ -2078,9 +2084,9 @@ function majValide() {
   $('sf').addEventListener('input', modif); $('sf').addEventListener('change', modif); $('sf').addEventListener('click', e => { if (e.target.closest('.segc button, #osmoubli')) modif(e); });
   n.addEventListener('click', () => {
     const avant = [localStorage.getItem(SORTIE_KEY), localStorage.getItem(CALC_KEY), JSON.stringify(S().coches)];
-    sortie = { terrain: sortie.terrain, pluie: false, remplie: false, valide: false, sans: sortie.sans, lieu: sortie.lieu }; memoSortie();
+    sortie = { terrain: sortie.terrain, remplie: false, valide: false, sans: sortie.sans, lieu: sortie.lieu }; memoSortie();
     $('gpx').value = ''; $('gpxinfo').textContent = "Remplit la distance et le dénivelé, puis cherche l'eau et les commerces près de la trace.";
-    $('km').value = ''; $('dplus').value = ''; $('rav').value = ''; $('cafsieste').value = ''; $('parr').value = 5; $('sdate').value = today(); $('cafdep').value = '08:00'; $('temp').value = 15; $('s_pluie').checked = false; $('cafon').checked = false;
+    $('km').value = ''; $('dplus').value = ''; $('rav').value = ''; $('cafsieste').value = ''; $('parr').value = 5; $('sdate').value = today(); $('cafdep').value = '08:00'; $('temp').value = 15; $('cafon').checked = false;
     memoCalc(); Store.set('coches', {}); chgCle = null; osmMsg = ''; majPlan(); majValide(); SSEC.forEach((s, i) => s.c.open = i === 0); scrollTo(0, 0);
     toast('Sortie remise à zéro.', () => { try { localStorage.setItem(SORTIE_KEY, avant[0]); if (avant[1]) localStorage.setItem(CALC_KEY, avant[1]); } catch (e) {} Store.set('coches', JSON.parse(avant[2])); location.reload(); });
   });
@@ -2231,7 +2237,7 @@ function resumeSortie(k) {
     case 'parcours': { const km = +$('km').value, d = +$('dplus').value, act = $('s_terrain').selectedOptions[0]?.textContent || '';
       return [[act, +$('v').value ? fr(+$('v').value) + ' km/h sur le plat' : '', sortie.gpx?.pts?.length ? 'trace GPX' : ''].filter(Boolean).join(' · '), !(km > 0)]; } // 3.84 : km et D+ sont dans le résumé
     case 'quand': { const dt = $('sdate').value;
-      return [[dt ? new Date(dt + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '', $('cafdep').value.replace(':', ' h '), $('temp').value !== '' ? n($('temp').value) + ' °C' + ($('tmin').value !== '' ? ` (${n($('tmin').value)} au plus froid)` : '') : '', $('s_pluie').checked ? 'pluie' : ''].filter(Boolean).join(' · '), !dt || $('temp').value === '']; }
+      return [[dt ? new Date(dt + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '', $('cafdep').value.replace(':', ' h '), $('temp').value !== '' ? n($('temp').value) + ' °C' + ($('tmin').value !== '' ? ` (${n($('tmin').value)} au plus froid)` : '') : ''].filter(Boolean).join(' · '), !dt || $('temp').value === '']; }
     case 'sac': { const c = [...$('pris').querySelectorAll('input:checked')].map(i => i.nextElementSibling?.textContent.replace(/ \d[\d\s]* ml$/, '').trim());
       return [[c.join(', ') || 'Aucun contenant', $('cafon').checked ? 'caféine' : ''].filter(Boolean).join(' · '), !c.length]; }
     case 'hist': { const n = (S().hist || []).length, att = bilanAttendu(); return [att ? 'Bilan à faire' : !(S().hist || []).some(e => e.src === 'gpx') ? 'Ajoute tes sorties passées' : `${n} sortie${n > 1 ? 's' : ''}`, !!att]; }
