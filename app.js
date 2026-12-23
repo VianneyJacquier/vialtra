@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '4.9';
+const VERSION = '4.10';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -1522,7 +1522,13 @@ const horairesFr = oh => !oh ? '' : oh.trim() === '24/7' ? '24 h/24, 7 j/7' : oh
 const liensTel = o => (o.tel || '').split(/[;,\/]/).map(t => t.trim()).filter(t => t.replace(/\D/g, '').length >= 4).map(t => `<a class="tel" href="tel:${t.replace(/\(0\)/g, '').replace(/[^+\d]/g, '')}">${esc(t)}</a>`);
 const lienSite = o => o.web ? `<a href="${esc(/^https?:/i.test(o.web) ? o.web : 'https://' + o.web)}" target="_blank" rel="noopener">site</a>` : '';
 // Horaires, puis téléphone, site et carte ; rien quand la carte ne le dit pas
-const infosLieu = o => [o.oh ? esc(horairesFr(o.oh)) : '', [...liensTel(o), lienSite(o), lienCarte(o)].filter(Boolean).join(' · ')].filter(Boolean);
+/* 4.10 (Vianney : horaires et téléphone de Google) : Google interdit de garder ses infos dans l'appli, on ouvre donc sa fiche.
+   Recherche du nom autour du lieu exact ; sans nom, de la sorte de lieu. Eau et cimetières : simple point. */
+const parPoint = o => /^(eau|cim)$/.test(o.type) || o.nom === 'Abri';
+const adresseGoogle = o => parPoint(o) ? `https://www.google.com/maps/search/?api=1&query=${o.lat},${o.lon}`
+  : `https://www.google.com/maps/search/${encodeURIComponent((o.nom.endsWith(` (${o.quoi.toLowerCase()})`) ? o.nom.slice(0, -o.quoi.length - 3) + (o.quoi === 'Station-service' ? ' station-service' : '') : o.quoi).replace(/[/]/g, ' '))}/@${o.lat},${o.lon},17z`;
+const lienGoogle = o => `<a href="${esc(adresseGoogle(o))}" target="_blank" rel="noopener">${parPoint(o) ? 'Google Maps' : 'Voir sur Google'}</a>`;
+const infosLieu = o => [o.oh ? esc(horairesFr(o.oh)) : '', [...liensTel(o), lienSite(o), /^(eau|cim)$/.test(o.type) ? '' : lienGoogle(o), lienCarte(o)].filter(Boolean).join(' · ')].filter(Boolean);
 const ligneLieu = (o, attr, plus) => `<div class="dodo"><span><b>km ${fr(o.km, 0)}</b> · ${esc(o.nom)}<br><small>${[horloge(o.km), etatLieu(o), distTxt(o.ecart)].filter(Boolean).join(' · ')}${plus ? `<br>${plus}` : ''}<br>${infosLieu(o).join('<br>')}</small></span><button type="button" class="ghost small" ${attr}="${esc(cleO(o))}">Choisir</button></div>`;
 /* 4.8 (Vianney) : quand on est à sec, les vrais lieux de la route, dans les 10 km avant et après. Ceux d'avant d'abord ;
    rien dans les 10 km avant : on remonte jusqu'à l'arrêt précédent. Fermés au passage et pompes automatiques écartés. Au plus 2 par tranche de 3 km. */
@@ -1547,7 +1553,7 @@ function pointsCarte() {
   if (carteVue?.cle) mettre(lieuOsm(carteVue.cle), lieuOsm(carteVue.cle)?.type === 'dodo' ? 'dodo' : 'autre');
   return [...P.values()];
 }
-const bulle = ({ o, genre }) => `<b>km ${fr(o.km, 0)}</b> · ${esc(o.nom)}<br>${[horloge(o.km), etatLieu(o), distTxt(o.ecart)].filter(Boolean).join(' · ')}<br>${[o.oh ? esc(horairesFr(o.oh)) : '', [...liensTel(o), lienSite(o), `<a href="https://www.google.com/maps/search/?api=1&query=${o.lat},${o.lon}" target="_blank" rel="noopener">Google Maps</a>`].filter(Boolean).join(' · ')].filter(Boolean).join('<br>')}${genre === 'arret' ? '' : `<br><button type="button" class="small" ${genre === 'dodo' ? 'data-dormir' : genre === 'change' ? 'data-prendre' : 'data-choisir'}="${esc(cleO(o))}">${genre === 'dodo' ? 'Dormir ici' : 'Choisir'}</button>`}`;
+const bulle = ({ o, genre }) => `<b>km ${fr(o.km, 0)}</b> · ${esc(o.nom)}<br>${[horloge(o.km), etatLieu(o), distTxt(o.ecart)].filter(Boolean).join(' · ')}<br>${[o.oh ? esc(horairesFr(o.oh)) : '', [...liensTel(o), lienSite(o), lienGoogle(o)].filter(Boolean).join(' · ')].filter(Boolean).join('<br>')}${genre === 'arret' ? '' : `<br><button type="button" class="small" ${genre === 'dodo' ? 'data-dormir' : genre === 'change' ? 'data-prendre' : 'data-choisir'}="${esc(cleO(o))}">${genre === 'dodo' ? 'Dormir ici' : 'Choisir'}</button>`}`;
 async function majCarte() {
   const d = $('cartebox'), g = sortie.gpx; d.hidden = !g?.pts;
   if (d.hidden || !d.open) return;
