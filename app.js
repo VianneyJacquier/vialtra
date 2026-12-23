@@ -1,7 +1,7 @@
 'use strict';
 // Sur téléphone, chaque cellule des tableaux .stack reçoit le nom de sa colonne
 new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document, { childList: true, subtree: true });
-const VERSION = '4.16';
+const VERSION = '4.17';
 
 /* ===== Moteur de calcul : réglé par le profil de chaque personne ===== */
 const Moteur = (() => {
@@ -131,7 +131,7 @@ const MODELE = remonteElec([
   ['Sommeil','Masque de sommeil pour les micro-siestes','n','o',['nuit']],
   // 3.6 : liste générique « à pied » (course, trail, rando, ski), volontairement courte en attendant des pratiquants
   ['Vêtements portés','Chaussures adaptées au terrain, déjà rodées','o','o'],['Vêtements portés','Short ou collant de course','o','o'],['Vêtements portés','Haut technique respirant','o','o'],['Vêtements portés','Casquette ou bandeau','p','o'],
-  ['Équipement à pied','Sac ou gilet d’hydratation','o','o'],['Équipement à pied','Bâtons','p','p'],['Équipement à pied','Sifflet','p','o'],['Équipement à pied','Gobelet réutilisable (souvent obligatoire en course)','n','o'],['Équipement à pied','Crème anti-frottements','o','o',['long']],['Équipement à pied','Pansements ampoules','p','o',['long']],['Électronique','Playlist téléchargée hors ligne','p','o',['long']],['Électronique','Podcasts téléchargés hors ligne','p','o',['long']],['Électronique','Écouteurs à conduction osseuse (vérifier le règlement : certaines épreuves interdisent les écouteurs)','p','p',['long']]
+  ['Équipement à pied','Sac ou gilet d’hydratation','o','o'],['Équipement à pied','Bâtons','p','p'],['Équipement à pied','Sifflet','p','o'],['Équipement à pied','Gobelet réutilisable (souvent obligatoire en course)','n','o'],['Équipement à pied','Crème anti-frottements','o','o',['long']],['Équipement à pied','Pansements ampoules','p','o',['long']],['Électronique','Playlist téléchargée hors ligne','p','o',['long']],['Électronique','Podcasts téléchargés hors ligne','p','o',['long']],['Électronique','Écouteurs à conduction osseuse (vérifier le règlement : certaines épreuves interdisent les écouteurs)','o','o',['long']]
 ].map(([cat, nom, entr, course, quand = []]) => unMode({ sport: SPORT_ITEM(cat, nom), id: 'm-' + (ANCIEN_ITEM[nom] || ((ANCIEN_NOM[cat] || cat) + '-' + nom)).normalize('NFD').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase(), cat, nom, entr, course, quand })));
 
 const ONGLETS = {
@@ -199,7 +199,7 @@ const Store = (() => {
       const d = JSON.parse(txt);
       if (d.format !== 'ultra-carnet') throw new Error('ce fichier ne vient pas de ce carnet.');
       const n = vide();
-      for (const k of ['liste', 'coches', 'mode', 'velo', 'pressions', 'profil', 'menu', 'velos', 'veloActif', 'chaussures', 'v27', 'v36', 'v399', 'v43', 'hist', 'propVu']) if (d[k] != null) n[k] = d[k];
+      for (const k of ['liste', 'coches', 'mode', 'velo', 'pressions', 'profil', 'menu', 'velos', 'veloActif', 'chaussures', 'v27', 'v36', 'v399', 'v43', 'v417', 'hist', 'propVu']) if (d[k] != null) n[k] = d[k];
       (d.notes || []).forEach(x => x?.id && (n.notes[x.id] = x));
       (d.entretien || []).forEach(x => x?.id && (n.entretien[x.id] = x));
       n.init = true; S = n; save();
@@ -263,6 +263,17 @@ if (S().init && (S().liste || []).some(i => PAPIERS_V1.test(i.nom || ''))) {
   const l = S().liste, coches = { ...S().coches }, garde = MODELE.filter(m => ['Un peu de liquide', 'Pièce d’identité'].includes(m.nom) && !l.some(i => i.id === m.id));
   const neuve = l.flatMap(i => { if (!PAPIERS_V1.test(i.nom || '')) return [i]; const r = garde.splice(0).map(m => ({ ...m, cat: i.cat })); if (coches[i.id]) r.forEach(m => coches[m.id] = true); delete coches[i.id]; return r; });
   Store.set('coches', coches); Store.set('liste', neuve);
+}
+// 4.17 : casque à conduction osseuse dans Électronique (il était en optionnel), une seule fois. Une ligne ajoutée à la main est déplacée aussi ; s'il y en a deux, il en reste une (coche gardée)
+if (S().init && !S().v417) {
+  const OSSEUX = /conduction|osseu|shokz/i, l = S().liste || [], c = l.filter(i => OSSEUX.test(i.nom || ''));
+  if (c.length) {
+    const modele = c.find(i => i.id.startsWith('m-')), perso = c.find(i => !i.id.startsWith('m-')), garde = { ...(perso || modele), id: (modele || perso).id, cat: 'Électronique', entr: 'o', course: 'o' };
+    const coches = { ...S().coches }, faite = c.some(i => coches[i.id]);
+    c.forEach(i => delete coches[i.id]); if (faite) coches[garde.id] = true;
+    Store.set('coches', coches); Store.set('liste', l.flatMap(i => i === c[0] ? [garde] : c.includes(i) ? [] : [i]));
+  }
+  Store.set('v417', true);
 }
 $('ver').textContent = VERSION;
 
@@ -337,7 +348,7 @@ document.querySelectorAll('[data-start]').forEach(b => b.addEventListener('click
   Store.set('profil', { ...PROFIL_DEFAUT, ...S().profil, pcy: +$('w_pcy').value || '', typev: ty, ...(neuf ? { contenants: [{ id: 'c1', nom: 'Bidon', ml: 750, n: 2, sel: true }], ctVerif: true } : {}), pp47: true });
   if (ACTIVITES[ty]) { sortie.terrain = ty; memoSortie(); if ($('s_terrain')) $('s_terrain').value = ty; }
   if (b.dataset.start === 'vide') edition = true;
-  Store.set('v399', true); Store.set('v43', true); Store.set('init', true);
+  Store.set('v399', true); Store.set('v43', true); Store.set('v417', true); Store.set('init', true);
   location.hash = '#accueil'; route();
 }));
 $('wimp').addEventListener('change', async e => {
